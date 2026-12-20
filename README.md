@@ -1,6 +1,36 @@
+<div align="center">
+
 # Offline AI workstation
 
-Replicate an offline-capable local AI workstation on Ubuntu: `llama-server` with Qwen, Open WebUI, Qdrant, Docling, optional SearXNG and Whisper, plus an optional LiteLLM gateway to AWS Bedrock in the EU with automatic fallback to local inference.
+**Private AI that works with the cable unplugged, and stays in the EU when it doesn't.**
+
+[![CI](https://github.com/RHolappa/offline-ai-workstation/actions/workflows/ci.yml/badge.svg)](https://github.com/RHolappa/offline-ai-workstation/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![Air-gapped](https://img.shields.io/badge/air--gapped-USB%20install-2ea44f)
+![EU data residency](https://img.shields.io/badge/cloud%20fallback-EU%20only-003399)
+![No prompt logging](https://img.shields.io/badge/audit%20log-no%20prompts-6f42c1)
+![Loopback only](https://img.shields.io/badge/ports-127.0.0.1%20only-555)
+![Status](https://img.shields.io/badge/status-untested%20end--to--end-orange)
+
+</div>
+
+> [!IMPORTANT]
+> **Offline first. EU second. Nothing else.**
+> Install a full local AI stack on Ubuntu from a USB stick: no network needed, no telemetry, every model and image pinned by hash.
+> If you choose to use the cloud, requests go only to AWS Bedrock in an EU region and fall back to local inference.
+> Sensitive content can be forced to stay on the machine with the `local-only` route.
+
+| | Offline | EU privacy |
+| --- | --- | --- |
+| **Install** | Ventoy USB kit, SHA-256 verified models, digest-pinned images | No account or download needed on the workstation |
+| **Inference** | `llama-server` with Qwen on your own GPU | Optional Bedrock EU inference profiles only, least-privilege IAM |
+| **Documents** | Local RAG: Docling, Qdrant, bge-m3 and the reranker | Documents never leave the disk unless you route them out |
+| **Logging** | Telemetry disabled in every service | Audit log stores metadata only, never prompts, replies or keys |
+| **Network** | Every service binds to `127.0.0.1`, UFW denies incoming | Remote use only through a Tailscale SSH tunnel |
+
+**Who it is for:** people in the EU who handle confidential material (law, research, journalism, healthcare, public sector) and need a capable assistant that complies with GDPR by design.
+
+**Stack:** `llama-server` with Qwen, Open WebUI, Qdrant, Docling, optional SearXNG and Whisper, and an optional LiteLLM gateway to AWS Bedrock in the EU with automatic fallback to local inference.
 
 ```mermaid
 flowchart LR
