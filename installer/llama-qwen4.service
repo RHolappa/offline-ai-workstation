@@ -1,0 +1,27 @@
+[Unit]
+Description=Local Qwen4 35B A3B
+After=local-fs.target
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+User=ai
+Group=ai
+WorkingDirectory=/srv/ai
+Environment=CUDA_CACHE_DISABLE=1
+Environment=LD_LIBRARY_PATH=/usr/local/cuda-13.5/lib64
+ExecStart=/srv/ai/llama/build/bin/llama-server \
+    -m /srv/ai/models/qwen/UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf \
+    --alias qwen4 --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU \
+    --n-cpu-moe 32 -c 8192 -np 1 -fa on -ctk q8_0 -ctv q8_0 \
+    --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
+    --no-webui --host 127.0.0.1 --port 8081
+Restart=on-failure
+RestartSec=10
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

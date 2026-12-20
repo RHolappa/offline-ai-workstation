@@ -1,0 +1,6 @@
+{
+  "webui": "ghcr.io/open-webui/open-webui@sha256:701dac4f0be2877a5a5907d65f0a04b68e4b9ad2238ab088c295af626df65af5",
+  "qdrant": "qdrant/qdrant@sha256:8429213d813aadfb69405529ed613147837a092610f25f73624403b5bc929182",
+  "docling": "quay.io/docling-project/docling-serve@sha256:7891d360573cfe30ed3c117e440c2f2687cc9e1788ba22595fae1e7be1c93e1d",
+  "searxng": "searxng/searxng@sha256:3ef88db494711025b27edfc1139f172ac0963b9672d4bd207420d929594146a8"
+}

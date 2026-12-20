@@ -1,0 +1,30 @@
+[project]
+name = "offline-ai-workstation"
+version = "0.1.0"
+description = "Offline-capable local AI workstation kit for Ubuntu"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "kit"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+src = ["kit", "installer", "gateway", "remote", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.coverage.run]
+branch = true
+source = ["kit", "installer", "gateway", "remote"]
+omit = ["gateway/acceptance.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 40

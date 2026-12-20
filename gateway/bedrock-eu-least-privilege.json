@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeEuInferenceProfilesFromSourceRegion",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-sonnet-5-5",
+        "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-opus-5-5",
+        "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-haiku-5-5"
+      ]
+    },
+    {
+      "Sid": "InvokeFoundationModelsOnlyThroughEuProfiles",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:eu-*::foundation-model/anthropic.claude-sonnet-5-5",
+        "arn:aws:bedrock:eu-*::foundation-model/anthropic.claude-opus-5-5",
+        "arn:aws:bedrock:eu-*::foundation-model/anthropic.claude-haiku-5-5"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "bedrock:InferenceProfileArn": [
+            "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-sonnet-5-5",
+            "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-opus-5-5",
+            "arn:aws:bedrock:<AWS_REGION>:<ACCOUNT_ID>:inference-profile/eu.anthropic.claude-haiku-5-5"
+          ]
+        }
+      }
+    }
+  ]
+}

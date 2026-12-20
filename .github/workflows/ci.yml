@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install linters
+        run: python3 -m pip install -r requirements-dev.txt
+      - name: Ruff
+        run: python3 -m ruff check kit installer gateway remote tests scripts
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test tools
+        run: python3 -m pip install -r requirements-dev.txt
+      - name: Pytest
+        run: python3 -m pytest --cov --cov-report=term-missing --cov-report=xml
+      - name: Upload coverage
+        if: matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ShellCheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+      - name: ShellCheck
+        run: |
+          shellcheck kit/prepare/packages.sh installer/install.sh installer/backup.sh \
+            gateway/activate.sh gateway/test.sh gateway/qwen_context.sh \
+            remote/edit.sh remote/opencode remote/open-service.sh remote/fix-dns.sh
+      - name: Bash syntax
+        run: |
+          bash -n kit/prepare/packages.sh
+          bash -n installer/install.sh
+          bash -n installer/backup.sh
+          bash -n gateway/activate.sh
+          bash -n gateway/test.sh
+          bash -n gateway/qwen_context.sh
+          bash -n remote/edit.sh
+          bash -n remote/opencode
+          bash -n remote/open-service.sh
+          bash -n remote/fix-dns.sh
+
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install validators
+        run: python3 -m pip install -r requirements-dev.txt
+      - name: Validate JSON and YAML
+        run: python3 scripts/validate_config.py
+      - name: Docker Compose config
+        run: |
+          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo docker compose -f installer/compose.yaml config --quiet
+          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo docker compose -f installer/compose.yaml --profile online config --quiet
+          python3 gateway/init.py
+          docker compose -f gateway/docker-compose.yml config --quiet
+          docker compose -f gateway/docker-compose.yml -f gateway/docker-compose.offline.yml config --quiet
+          rm -f gateway/.env
+
+  sanitize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Secret and identifier guard
+        run: python3 scripts/sanitize_check.py

@@ -1,0 +1,64 @@
+model_list:
+  - model_name: local-only
+    litellm_params:
+      model: openai/qwen4
+      api_base: os.environ/LLAMA_SERVER_API_BASE
+      api_key: os.environ/LLAMA_SERVER_API_KEY
+      timeout: 600
+      stream_timeout: 600
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  # Claude Sonnet. The route name stays stable so Open WebUI chats keep working.
+  - model_name: eu-bedrock
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-sonnet-5-5
+      aws_region_name: os.environ/AWS_REGION
+      timeout: 120
+      stream_timeout: 120
+
+  - model_name: eu-opus
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-opus-5-5
+      aws_region_name: os.environ/AWS_REGION
+      timeout: 300
+      stream_timeout: 300
+
+  - model_name: eu-haiku
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-haiku-5-5
+      aws_region_name: os.environ/AWS_REGION
+      timeout: 120
+      stream_timeout: 120
+
+  - model_name: resilient
+    litellm_params:
+      model: bedrock/eu.anthropic.claude-sonnet-5-5
+      aws_region_name: os.environ/AWS_REGION
+      timeout: 15
+      stream_timeout: 15
+
+router_settings:
+  num_retries: 0
+  max_fallbacks: 1
+  disable_cooldowns: true
+  fallbacks:
+    - resilient: ["local-only"]
+
+litellm_settings:
+  num_retries: 0
+  drop_params: true
+  turn_off_message_logging: true
+  telemetry: false
+  callbacks: custom_callbacks.audit_logger
+  # Every virtual key gets a readable name that appears in the audit log.
+  key_alias_pattern: "[a-z][a-z0-9-]{1,30}"
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  # The database stores spend and metadata only. Prompts and error text are not stored.
+  disable_error_logs: true
+  store_prompts_in_spend_logs: false
+  allow_client_side_credentials: false
+  trusted_proxy_ranges: []
