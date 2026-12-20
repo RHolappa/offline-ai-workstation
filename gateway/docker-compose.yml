@@ -1,0 +1,69 @@
+name: offline-ai-gateway
+services:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.114.1@sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6
+    restart: unless-stopped
+    user: "65532:65532"
+    # Same Linux loopback as llama-qwen4.service and Open WebUI.
+    network_mode: host
+    command: ["--config", "/app/config.yaml", "--host", "127.0.0.1", "--port", "4000"]
+    env_file: [.env]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AUDIT_LOG_PATH: /app/logs/audit.jsonl
+      # Virtual keys and spend. The database listens only on the host loopback.
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD:?Run python3 init.py}@127.0.0.1:5433/litellm
+      AWS_REGION: ${AWS_REGION:-eu-north-1}
+      AWS_REGION_NAME: ${AWS_REGION:-eu-north-1}
+      AWS_EC2_METADATA_DISABLED: "true"
+      AWS_MAX_ATTEMPTS: "1"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_DISABLE_LATEST_RELEASE_CHECK: "true"
+      DISABLE_ADMIN_UI: "true"
+      NO_SWAGGER: "true"
+      NO_OPENAPI: "true"
+      NO_PROXY: 127.0.0.1,localhost
+      no_proxy: 127.0.0.1,localhost
+      LLAMA_SERVER_API_BASE: ${LLAMA_SERVER_API_BASE:-http://127.0.0.1:8081/v1}
+      LLAMA_SERVER_API_KEY: ${LLAMA_SERVER_API_KEY:-none}
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+      - ./custom_callbacks.py:/app/custom_callbacks.py:ro
+      - ./check.py:/app/check.py:ro
+      - ./keys.py:/app/keys.py:ro
+      - ./logs:/app/logs
+    # A provider error can contain request content. Keep only audit.jsonl.
+    logging:
+      driver: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Database for virtual keys and spend. Prompts and replies are not stored.
+  db:
+    image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+    restart: unless-stopped
+    ports: ["127.0.0.1:5433:5432"]
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run python3 init.py}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "litellm", "-d", "litellm"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  pgdata:

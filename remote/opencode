@@ -1,0 +1,76 @@
+#!/bin/bash
+# OpenCode through the workstation gateway. Opens an SSH tunnel if needed:
+# local 127.0.0.1:14000 -> Ubuntu 127.0.0.1:4000 (models) and
+# local 127.0.0.1:18080 -> 127.0.0.1:8080 (SearXNG), then starts OpenCode.
+#   remote/opencode            start OpenCode in the current directory
+#   remote/opencode --test     check the tunnel, key, and model list
+#   remote/opencode --close    close the tunnel
+set -euo pipefail
+PORT=14000
+SEARCH=18080
+KEY="${OPENCODE_GATEWAY_KEY:-$HOME/.config/offline-ai/opencode-key}"
+SSH_HOST="${TS_HOSTNAME:-workstation}"
+if [[ ! $SSH_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$ ]]; then
+    echo "TS_HOSTNAME must be a short DNS label." >&2
+    exit 1
+fi
+open_port() { nc -z 127.0.0.1 "$PORT" 2>/dev/null && nc -z 127.0.0.1 "$SEARCH" 2>/dev/null; }
+tunnel_pid() { pgrep -f "ssh .*-L 127.0.0.1:$PORT:127.0.0.1:4000 .*${SSH_HOST}" || true; }
+
+if [ "${1:-}" = "--close" ]; then
+    pid=$(tunnel_pid)
+    if [ -n "$pid" ]; then
+        kill "$pid"
+        echo "Tunnel closed."
+    else
+        echo "No tunnel is open."
+    fi
+    exit 0
+fi
+key_mode=$(stat -c %a "$KEY" 2>/dev/null || stat -f %Lp "$KEY")
+if [ ! -s "$KEY" ] || [ "$key_mode" != 600 ]; then
+    echo "Key is missing or mode is not 0600: $KEY" >&2
+    exit 1
+fi
+if ! open_port; then
+    # Close an old tunnel that lacks the search port, then open a new one.
+    old=$(tunnel_pid)
+    if [ -n "$old" ]; then
+        kill "$old"
+        sleep 0.5
+    fi
+    for p in "$PORT" "$SEARCH"; do
+        if [ -n "$(lsof -nP -iTCP:$p -sTCP:LISTEN 2>/dev/null | tail -n +2)" ]; then
+            echo "Port $p is already used by another program." >&2
+            exit 1
+        fi
+    done
+    echo "Opening a tunnel to ${SSH_HOST} (Tailscale may ask for browser confirmation)…" >&2
+    ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+        -L 127.0.0.1:$PORT:127.0.0.1:4000 -L 127.0.0.1:$SEARCH:127.0.0.1:8080 "$SSH_HOST"
+    for _ in $(seq 20); do open_port && break; sleep 0.5; done
+    open_port || { echo "Tunnel did not open." >&2; exit 1; }
+fi
+if [ "${1:-}" = "--test" ]; then
+    header=$(mktemp)
+    chmod 600 "$header"
+    trap 'rm -f "$header"' EXIT
+    printf 'Authorization: Bearer %s\n' "$(cat "$KEY")" > "$header"
+    curl -fsS -m 10 -H @"$header" "http://127.0.0.1:$PORT/v1/models" \
+        | python3 -c 'import json,sys; print("OK  models:", ", ".join(m["id"] for m in json.load(sys.stdin)["data"]))'
+    rm -f "$header"
+    trap - EXIT
+    curl -fsS -m 20 "http://127.0.0.1:$SEARCH/search?q=opencode&format=json" \
+        | python3 -c 'import json,sys; print("OK  search:", len(json.load(sys.stdin).get("results", [])), "results")'
+    exit 0
+fi
+
+interactive=1
+case "${1:-}" in run|models|mcp|auth|session|stats|debug|service|api|acp|plugin|upgrade|update|uninstall|-h|--help|-v|--version) interactive=0;; esac
+if [ "$interactive" = 1 ] && [ -t 1 ]; then
+    printf 'Offline AI workstation · OpenCode · gateway %s:4000 · key opencode · %s\n' "$SSH_HOST" "$(basename "$PWD")"
+    printf 'Cloud routes (eu-*) send code to AWS in the configured EU region. For private work use local-only. Models: /models\n\n'
+    opencode "$@"
+    exit $?
+fi
+exec opencode "$@"

@@ -1,0 +1,11 @@
+services:
+  litellm:
+    environment:
+      # Replace credentials as well. Only the Bedrock connection is sent to a closed port.
+      AWS_ACCESS_KEY_ID: offline
+      AWS_SECRET_ACCESS_KEY: offline
+      AWS_SESSION_TOKEN: ""
+      AWS_BEDROCK_RUNTIME_ENDPOINT: https://127.0.0.1:9
+      HTTPS_PROXY: http://127.0.0.1:9
+      https_proxy: http://127.0.0.1:9
+      no_proxy: 127.0.0.1,localhost

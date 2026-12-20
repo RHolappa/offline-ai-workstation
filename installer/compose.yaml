@@ -1,0 +1,74 @@
+name: local-ai
+services:
+  qdrant:
+    image: ai-usb/qdrant:offline
+    pull_policy: never
+    restart: unless-stopped
+    ports: ["127.0.0.1:6333:6333"]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?missing}
+    volumes:
+      - /srv/ai/data/qdrant:/qdrant/storage
+
+  docling:
+    image: ai-usb/docling:offline
+    pull_policy: never
+    restart: unless-stopped
+    ports: ["127.0.0.1:5001:5001"]
+    environment:
+      UVICORN_WORKERS: "1"
+      DOCLING_SERVE_ENABLE_REMOTE_SERVICES: "false"
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+
+  open-webui:
+    image: ai-usb/webui:offline
+    pull_policy: never
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [qdrant, docling]
+    environment:
+      HOST: 127.0.0.1
+      PORT: "3000"
+      WEBUI_URL: http://127.0.0.1:3000
+      WEBUI_SECRET_KEY: ${WEBUI_SECRET_KEY:?missing}
+      WEBUI_AUTH: "true"
+      ENABLE_OLLAMA_API: "false"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: http://127.0.0.1:8081/v1
+      OPENAI_API_KEY: local-only
+      VECTOR_DB: qdrant
+      QDRANT_URI: http://127.0.0.1:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?missing}
+      CONTENT_EXTRACTION_ENGINE: docling
+      DOCLING_SERVER_URL: http://127.0.0.1:5001
+      EMBEDDING_MODEL: /models/bge-m3
+      RERANKING_MODEL: /models/bge-reranker-v2-m3
+      EMBEDDING_MODEL_TRUST_REMOTE_CODE: "false"
+      RERANKING_MODEL_TRUST_REMOTE_CODE: "false"
+      ENABLE_HYBRID_SEARCH: "true"
+      ENABLE_WEB_SEARCH: "false"
+      WEB_SEARCH_ENGINE: searxng
+      SEARXNG_QUERY_URL: http://127.0.0.1:8080/search?q=<query>&format=json
+      OFFLINE_MODE: "true"
+      HF_HUB_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      ENABLE_VERSION_UPDATE_CHECK: "false"
+      SCARF_NO_ANALYTICS: "true"
+      DO_NOT_TRACK: "true"
+      ANONYMIZED_TELEMETRY: "false"
+    volumes:
+      - /srv/ai/data/webui:/app/backend/data
+      - /srv/ai/models/bge-m3:/models/bge-m3:ro
+      - /srv/ai/models/bge-reranker-v2-m3:/models/bge-reranker-v2-m3:ro
+
+  searxng:
+    image: ai-usb/searxng:offline
+    profiles: [online]
+    pull_policy: never
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - /srv/ai/stack/searxng:/etc/searxng

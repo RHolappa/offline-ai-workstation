@@ -1,0 +1,16 @@
+[Unit]
+Description=Local speech transcription
+After=local-fs.target
+
+[Service]
+User=ai
+Group=ai
+WorkingDirectory=/tmp
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+ExecStart=/srv/ai/whisper/build/bin/whisper-server -m /srv/ai/models/speech/ggml-large-v3-turbo.bin -l auto --convert --host 127.0.0.1 --port 8082
+
+[Install]
+WantedBy=multi-user.target

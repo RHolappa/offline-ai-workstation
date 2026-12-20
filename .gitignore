@@ -1,0 +1,50 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Models, media, and archives
+*.gguf
+*.bin
+*.safetensors
+*.iso
+*.tar
+*.tar.*
+*.partial
+/models/
+/AI-USB/
+/output/
+
+# Gateway runtime
+logs/
+*.jsonl
+.activation.*
+.env.webui-backup-*
+
+# Python and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# OS and editor
+.DS_Store
+Thumbs.db
+*~
+.idea/
+.vscode/
+*.swp
+
+# Databases and local state
+*.sqlite3
+*.sqlite3-*
