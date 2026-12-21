@@ -55,7 +55,7 @@ def _trace_ids_ok(values, names):
 
 
 def check_request(data):
-    """Validate the client's original request. Returns None or raises HTTPException."""
+    """Validate LiteLLM's snapshot of the client request. Returns None or raises HTTPException."""
     server_request = data.get("proxy_server_request") or {}
     url = urlsplit(server_request.get("url") or "")
     if url.path not in CHAT_PATHS or url.query:
@@ -69,7 +69,13 @@ def check_request(data):
     extra = body.keys() - CHAT_FIELDS - {"metadata"}
     if extra - TRACE_FIELDS.keys() or not _trace_ids_ok(body, extra):
         _reject("Unknown parameter: " + _names(extra))
-    requester = (body.get("metadata") or {}).get("requester_metadata") or {}
+    # LiteLLM parses client metadata, strips proxy-owned keys, adds its own keys,
+    # and copies what the client sent into requester_metadata. Fail closed if that
+    # copy is missing or malformed, for example after a LiteLLM upgrade.
+    metadata = body.get("metadata", {})
+    if not isinstance(metadata, dict):
+        _reject("Unknown route or parameter")
+    requester = metadata.get("requester_metadata", {} if not metadata else None)
     if not isinstance(requester, dict):
         _reject("Unknown route or parameter")
     extra = requester.keys() - OWN_REQUESTER_METADATA

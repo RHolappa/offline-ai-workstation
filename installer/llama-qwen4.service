@@ -20,6 +20,16 @@ Restart=on-failure
 RestartSec=10
 PrivateTmp=true
 NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
 ProtectHome=true
 ProtectSystem=strict
 

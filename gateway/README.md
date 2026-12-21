@@ -2,7 +2,7 @@
 
 **If a conversation must stay on the workstation, choose `local-only`.** The `resilient` route also sends the conversation to AWS first. A local reply can mean the cloud already received the request.
 
-This package adds LiteLLM Proxy 1.114.1 at `http://127.0.0.1:4000/v1` on the Ubuntu 24.04 workstation. The existing Open WebUI, llama-server, and USB install stay in place. The first test also runs in Docker on a Mac without AWS credentials or model weights.
+This package adds LiteLLM Proxy 1.114.2 at `http://127.0.0.1:4000/v1` on the Ubuntu 24.04 workstation. The existing Open WebUI, llama-server, and USB install stay in place. The first test also runs in Docker on a Mac without AWS credentials or model weights.
 
 **Already installed gateway.** From `gateway/` run `sudo docker compose exec -T litellm python /app/check.py health`. That command does not send model requests.
 
@@ -52,7 +52,7 @@ cd gateway
 ./test.sh
 ```
 
-Use `sudo ./test.sh` if Docker requires sudo. You need Python 3.10+, Docker Engine, and Compose v2 or newer. The first run pulls the [LiteLLM image](https://github.com/BerriAI/litellm/releases/tag/v1.114.1) if it is not already present. Compose pins the version with a SHA-256 digest. This package does not include the container image.
+Use `sudo ./test.sh` if Docker requires sudo. You need Python 3.10+, Docker Engine, and Compose v2 or newer. The first run pulls the [LiteLLM image](https://github.com/BerriAI/litellm/releases/tag/v1.114.2) if it is not already present. Compose pins the version with a SHA-256 digest. This package does not include the container image.
 
 The test copies only the configuration template and programs into a temporary directory, creates throwaway keys, and starts two isolated containers in sequence. Both use an internal network. No port is published to the host. The test does not read your `.env` file. A failure stops the run with a non-zero status.
 
