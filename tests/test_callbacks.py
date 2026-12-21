@@ -72,6 +72,34 @@ class RequestFilter(unittest.TestCase):
         with self.assertRaises(self.HTTPException):
             self.callbacks.check_request(self.request(body))
 
+    def test_metadata_fails_closed(self):
+        def body(metadata):
+            return {"model": "local-only", "messages": [{"role": "user", "content": "Hi"}], "metadata": metadata}
+
+        proxy_keys = {"used_client_oauth_token": False, "user_api_key_alias": "open-webui"}
+        allowed = [
+            {},
+            {**proxy_keys, "requester_metadata": {"used_client_oauth_token": False}},
+            {**proxy_keys, "requester_metadata": {"session_id": "abcd1234efgh"}},
+        ]
+        for metadata in allowed:
+            with self.subTest(metadata=metadata):
+                self.assertIsNone(self.callbacks.check_request(self.request(body(metadata))))
+        rejected = [
+            "tags",
+            ["tags"],
+            None,
+            proxy_keys,
+            {**proxy_keys, "requester_metadata": None},
+            {**proxy_keys, "requester_metadata": "x"},
+            {**proxy_keys, "requester_metadata": {"tags": ["eu-bedrock"]}},
+            {**proxy_keys, "requester_metadata": {"model_group": "eu-opus"}},
+            {**proxy_keys, "requester_metadata": {"session_id": "bad id"}},
+        ]
+        for metadata in rejected:
+            with self.subTest(metadata=metadata), self.assertRaises(self.HTTPException):
+                self.callbacks.check_request(self.request(body(metadata)))
+
     def test_audit_log_omits_prompt_and_reply(self):
         logger = self.callbacks.AuditLogger()
         start = datetime.now(UTC)

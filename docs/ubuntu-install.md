@@ -51,7 +51,7 @@ The driver comes from Ubuntu's [precompiled NVIDIA modules](https://documentatio
 | Local endpoint | Expected service |
 | --- | --- |
 | 127.0.0.1:3000 | Open WebUI |
-| 127.0.0.1:8081 | llama.cpp, local Qwen4 |
+| 127.0.0.1:8081 | llama.cpp, local Qwen4, with generated API key |
 | 127.0.0.1:6333 | Qdrant with generated API key |
 | 127.0.0.1:5001 | Docling Serve with bundled models |
 | 127.0.0.1:8082 | Optional Whisper, disabled initially |
@@ -64,3 +64,20 @@ The driver comes from Ubuntu's [precompiled NVIDIA modules](https://documentatio
 - **SearXNG:** only if the workstation will be connected later, run `sudo docker compose -f /srv/ai/stack/compose.yaml --profile online up -d --pull never searxng`, enable Web Search in Open WebUI, and review the query destination.
 - **Archive queries:** inspect `installer/archives.py` before pasting it into Workspace → Tools. It sends search terms to Finna or Europeana. Do not enable external tools in private chats. These integrations have not been tested live.
 - **Updates:** require new media or an independently verified update bundle. Avoid `docker compose pull` with this offline configuration.
+
+## Upgrading an install made before the llama-server API key
+
+Installs from before this change run `llama-server` without a key. With the network unplugged, from a checkout of this repository:
+
+```sh
+sudo sh -c 'umask 077; openssl rand -hex 32 > /srv/ai/stack/llama.key'
+sudo sh -c 'printf "LLAMA_API_KEY=%s\n" "$(cat /srv/ai/stack/llama.key)" >> /srv/ai/stack/.env'
+sudo install -m 644 installer/llama-qwen4.service installer/compose.yaml /var/lib/ai-offline/installer/
+sudo install -m 644 installer/llama-qwen4.service /etc/systemd/system/
+sudo install -m 600 installer/compose.yaml /srv/ai/stack/
+sudo systemctl daemon-reload
+sudo systemctl restart llama-qwen4
+sudo docker compose -f /srv/ai/stack/compose.yaml up -d --pull never
+```
+
+Open WebUI keeps connection settings in its own database after first start. In **Admin Settings → Connections**, set the key of the `http://127.0.0.1:8081/v1` connection to the value of `/srv/ai/stack/llama.key`. If you use the gateway, run `sudo cat /srv/ai/stack/llama.key | python3 init.py --llama-key-stdin` in `gateway/` and restart it. If you applied `qwen_context.sh`, run it again so the larger-context setting also uses the key. It rewrites an override without the key and ignores backups from before this change.

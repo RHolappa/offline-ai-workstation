@@ -4,6 +4,7 @@ services:
     image: ai-usb/qdrant:offline
     pull_policy: never
     restart: unless-stopped
+    security_opt: [\"no-new-privileges:true\"]
     ports: ["127.0.0.1:6333:6333"]
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
@@ -15,6 +16,7 @@ services:
     image: ai-usb/docling:offline
     pull_policy: never
     restart: unless-stopped
+    security_opt: [\"no-new-privileges:true\"]
     ports: ["127.0.0.1:5001:5001"]
     environment:
       UVICORN_WORKERS: "1"
@@ -27,6 +29,7 @@ services:
     image: ai-usb/webui:offline
     pull_policy: never
     restart: unless-stopped
+    security_opt: [\"no-new-privileges:true\"]
     network_mode: host
     depends_on: [qdrant, docling]
     environment:
@@ -38,7 +41,7 @@ services:
       ENABLE_OLLAMA_API: "false"
       ENABLE_OPENAI_API: "true"
       OPENAI_API_BASE_URL: http://127.0.0.1:8081/v1
-      OPENAI_API_KEY: local-only
+      OPENAI_API_KEY: ${LLAMA_API_KEY:?missing}
       VECTOR_DB: qdrant
       QDRANT_URI: http://127.0.0.1:6333
       QDRANT_API_KEY: ${QDRANT_API_KEY:?missing}
@@ -69,6 +72,7 @@ services:
     profiles: [online]
     pull_policy: never
     restart: unless-stopped
+    security_opt: [\"no-new-privileges:true\"]
     ports: ["127.0.0.1:8080:8080"]
     volumes:
       - /srv/ai/stack/searxng:/etc/searxng

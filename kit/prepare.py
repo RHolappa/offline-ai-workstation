@@ -132,8 +132,8 @@ def export_image(folder, name, ref):
 def package_check(path):
     with tarfile.open(path, "r:") as archive:
         files = [f.name.removeprefix("./") for f in archive if f.isfile()]
-    if "Packages" not in files or not any(f.startswith("wheels/python_telegram_bot-") for f in files):
-        raise ValueError("Missing APT index or Telegram wheels")
+    if "Packages" not in files:
+        raise ValueError("Missing APT index")
     for package in (HERE / "installer/packages.txt").read_text().splitlines():
         if not any(f.startswith(package + "_") and f.endswith(".deb") for f in files):
             raise ValueError(f"Missing package {package}")
