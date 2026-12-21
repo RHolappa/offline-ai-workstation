@@ -104,7 +104,7 @@ class OfflineKit(unittest.TestCase):
 
         def fake_packages(path):
             with tarfile.open(path / "packages.tar", "w") as archive:
-                files = ["Packages", "wheels/python_telegram_bot-22.8.whl"]
+                files = ["Packages"]
                 for pkg in Path("installer/packages.txt").read_text().splitlines():
                     files.append("./" + pkg + "_1_amd64.deb")
                 for file in files:
@@ -148,7 +148,7 @@ class OfflineKit(unittest.TestCase):
                 cmd += ["--profile", "online"]
             result = subprocess.check_output(
                 cmd + ["config", "--format", "json"],
-                env=dict(os.environ, WEBUI_SECRET_KEY="demo", QDRANT_API_KEY="demo"),
+                env=dict(os.environ, WEBUI_SECRET_KEY="demo", QDRANT_API_KEY="demo", LLAMA_API_KEY="demo"),
             )
             services = json.loads(result)["services"]
             self.assertEqual("searxng" in services, online)
@@ -179,17 +179,41 @@ class OfflineKit(unittest.TestCase):
             "/v1/chat/completions": {"choices": [{"message": {"content": "OK"}}]},
         }
 
-        def fake_probe(port, path, *args):
+        open_llama = False
+        props = {"error": None}
+
+        def fake_probe(port, path, headers=None, *args):
             self.assertIn(port, [8081, 5001, 6333, 3000])
+            if path == "/props" and props["error"]:
+                raise props["error"]
+            if port == 8081 and (headers or {}).get("Authorization") != "Bearer llama-demo" and not open_llama:
+                raise check.error.HTTPError("http://127.0.0.1:8081" + path, 401, "Unauthorized", {}, None)
             return json.dumps(responses.get(path, {})).encode()
 
+        env = "QDRANT_API_KEY=demo\nLLAMA_API_KEY=llama-demo"
         with patch.object(check, "probe", fake_probe), patch.object(
-            Path, "read_text", return_value="QDRANT_API_KEY=demo"
+            Path, "read_text", return_value=env
         ), patch.object(subprocess, "check_output") as output:
             output.side_effect = ["", b'{"document":{"md_content":"OFFLINE-AI-7284"}}']
             check.main()
             output.side_effect = ["", b'{"document":{"md_content":"no identifier"}}']
             with self.assertRaises(SystemExit):
+                check.main()
+            open_llama = True
+            output.side_effect = [""]
+            with self.assertRaisesRegex(SystemExit, "without an API key"):
+                check.main()
+            for error, message in (
+                (check.error.URLError("refused"), "stopped answering"),
+                (check.error.HTTPError("http://127.0.0.1:8081/props", 404, "Not Found", {}, None), "Expected 401"),
+            ):
+                props["error"] = error
+                output.side_effect = [""]
+                with self.subTest(message=message), self.assertRaisesRegex(SystemExit, message):
+                    check.main()
+
+        with patch.object(Path, "read_text", return_value="QDRANT_API_KEY=demo"):
+            with self.assertRaisesRegex(SystemExit, "LLAMA_API_KEY"):
                 check.main()
 
         with patch.object(Path, "read_text", return_value="WEBUI_SECRET_KEY=demo"):

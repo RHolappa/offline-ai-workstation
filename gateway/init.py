@@ -1,6 +1,12 @@
-"""Create .env or fill missing keys. Values are not printed to the terminal or command line."""
+"""Create .env or fill missing keys. Values are not printed to the terminal or command line.
+
+Copy the llama-server key into .env without putting it on the command line:
+    sudo cat /srv/ai/stack/llama.key | python3 init.py --llama-key-stdin
+"""
 import os
+import re
 import secrets
+import sys
 from pathlib import Path
 
 GENERATED = {
@@ -38,9 +44,35 @@ def _fill_empty_defaults(text):
     return filled, changed
 
 
+def set_llama_key(target, key):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,256}", key):
+        raise SystemExit("The llama-server key must be 16-256 letters, digits, '-' or '_'. .env was not changed.")
+    if target.is_symlink() or (target.stat().st_mode & 0o777) != 0o600:
+        raise SystemExit("Check .env and mode 0600. The file was not changed.")
+    text = target.read_text(encoding="utf-8")
+    line = f"LLAMA_SERVER_API_KEY={key}"
+    text, count = re.subn(r"(?m)^LLAMA_SERVER_API_KEY=.*$", lambda _: line, text)
+    if not count:
+        text += ("" if text.endswith("\n") or not text else "\n") + line + "\n"
+    target.write_text(text, encoding="utf-8")
+    target.chmod(0o600)
+    print(".env updated: LLAMA_SERVER_API_KEY")
+
+
 def main():
     root = Path(__file__).resolve().parent
     target = root / ".env"
+    if sys.argv[1:] == ["--llama-key-stdin"]:
+        if not target.exists():
+            create_or_update(root, target)
+        set_llama_key(target, sys.stdin.read().strip())
+        return
+    if sys.argv[1:]:
+        raise SystemExit("Usage: python3 init.py [--llama-key-stdin]")
+    create_or_update(root, target)
+
+
+def create_or_update(root, target):
     if target.exists():
         if target.is_symlink() or (target.stat().st_mode & 0o777) != 0o600:
             raise SystemExit("Check .env and mode 0600. The file was not changed.")

@@ -11,6 +11,10 @@ DROP="$DROP_DIR/context.conf"
 BACKUP=/etc/offline-ai-qwen-context.backup
 SLOT=32768
 MIN_FREE_MIB=700
+KEY_FILE=/srv/ai/stack/llama.key
+# Pass the key in a private header file so it never appears in the process list.
+AUTH=$(mktemp)
+trap 'rm -f "$AUTH"' EXIT
 
 restart_and_wait() {
     systemctl daemon-reload
@@ -25,7 +29,8 @@ restart_and_wait() {
 
 restore() {
     echo "Restoring the previous setting."
-    if [ -f "$BACKUP" ]; then
+    # A backup from before the API key change would start llama-server without a key.
+    if [ -f "$BACKUP" ] && grep -qF -- "--api-key-file %d/llama.key" "$BACKUP"; then
         mkdir -p "$DROP_DIR"
         cp -p "$BACKUP" "$DROP"
     else
@@ -45,7 +50,9 @@ if [ "${1:-}" = --restore ]; then
 fi
 
 test -f "$UNIT" || { echo "Missing $UNIT. Install services first."; exit 1; }
-if [ -f "$DROP" ] && grep -qF -- "-c 65536 -np 2" "$DROP"; then
+test -s "$KEY_FILE" || { echo "Missing $KEY_FILE. Install services first."; exit 1; }
+printf 'Authorization: Bearer %s\n' "$(cat "$KEY_FILE")" > "$AUTH"
+if [ -f "$DROP" ] && grep -qF -- "-c 65536 -np 2" "$DROP" && grep -qF -- "--api-key-file %d/llama.key" "$DROP"; then
     echo "Context is already $SLOT tokens per slot."
     exit 0
 fi
@@ -61,7 +68,7 @@ ExecStart=/srv/ai/llama/build/bin/llama-server \
     --alias qwen4 --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU \
     --n-cpu-moe 32 -c 65536 -np 2 -fa on -ctk q8_0 -ctv q8_0 \
     --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 \
-    --no-webui --host 127.0.0.1 --port 8081
+    --no-webui --api-key-file %d/llama.key --host 127.0.0.1 --port 8081
 EOF
 echo "Restarting Qwen with a larger context. In-flight Qwen requests will drop."
 if ! restart_and_wait; then
@@ -69,7 +76,7 @@ if ! restart_and_wait; then
     restore
     exit 1
 fi
-ctx=$(curl -fsS http://127.0.0.1:8081/props | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["default_generation_settings"]["n_ctx"])')
+ctx=$(curl -fsS -H @"$AUTH" http://127.0.0.1:8081/props | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["default_generation_settings"]["n_ctx"])')
 read -r used total < <(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader,nounits | head -1 | tr -d ',')
 free=$((total - used))
 echo "VRAM: before ${before} MiB, now ${used}/${total} MiB, free ${free} MiB. Context/slot: $ctx."
@@ -78,7 +85,7 @@ if [ "$ctx" != "$SLOT" ] || [ "$free" -lt "$MIN_FREE_MIB" ]; then
     restore
     exit 1
 fi
-curl -fsS -m 120 http://127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json' \
+curl -fsS -m 120 http://127.0.0.1:8081/v1/chat/completions -H @"$AUTH" -H 'Content-Type: application/json' \
     -d '{"model":"qwen4","max_tokens":8,"messages":[{"role":"user","content":"Reply: OK"}]}' >/dev/null \
     || { echo "Smoke test failed."; restore; exit 1; }
 echo "DONE: Qwen 2 x $SLOT tokens. Restore: sudo bash $0 --restore"

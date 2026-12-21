@@ -35,7 +35,7 @@ apt-get "${opts[@]}" --print-uris -y install "${roots[@]}" > /tmp/plan
 grep -E '^(  .*nvidia|[0-9]+ upgraded|Need to get|After this operation)' /tmp/plan
 if grep -q ' nvidia-dkms-.*\.deb ' /tmp/plan; then echo 'Unexpected DKMS dependency' >&2; exit 1; fi
 if [[ $1 = check ]]; then exit 0; fi
-mkdir -p /tmp/repo/partial /tmp/wheels
+mkdir -p /tmp/repo/partial
 apt-get "${opts[@]}" -o Dir::Cache::archives=/tmp/repo -y --download-only install "${roots[@]}"
 cd /tmp/repo
 dpkg-scanpackages . /dev/null > Packages
@@ -47,9 +47,5 @@ local_opts=(-o Dir::Etc::sourcelist=/tmp/usb.list -o Dir::Etc::sourceparts=-
             -o Dir::State::lists=/tmp/lists -o APT::Update::Error-Mode=any)
 apt-get "${local_opts[@]}" update
 apt-get "${local_opts[@]}" "${opts[@]}" -s install "${roots[@]}" > /tmp/offline-plan
-python3 -m venv /tmp/telegram
-/tmp/telegram/bin/pip download --only-binary=:all: -d /tmp/wheels 'python-telegram-bot==22.8'
-/tmp/telegram/bin/pip install --no-index --find-links /tmp/wheels 'python-telegram-bot==22.8'
-/tmp/telegram/bin/python -c 'import telegram, httpx'
-tar -cf /out/packages.tar.partial Packages ./*.deb -C /tmp wheels
+tar -cf /out/packages.tar.partial Packages ./*.deb
 mv /out/packages.tar.partial /out/packages.tar

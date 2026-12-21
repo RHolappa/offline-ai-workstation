@@ -29,13 +29,14 @@ The test copies configuration into a temporary directory, creates throwaway keys
 ```sh
 cd gateway
 python3 init.py
+sudo cat /srv/ai/stack/llama.key | python3 init.py --llama-key-stdin
 sudo install -d -o 65532 -g 65532 -m 700 logs
 sudo docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d --wait litellm
 sudo docker compose exec -T litellm python /app/check.py offline
 sudo ss -ltnp 'sport = :4000'
 ```
 
-The expected listener is only `127.0.0.1:4000`. `init.py` creates `.env` with mode 0600 and fills `GATEWAY_CLIENT_KEY` plus the other generated secrets. Do not change `LITELLM_SALT_KEY` after first start.
+The expected listener is only `127.0.0.1:4000`. `init.py` creates `.env` with mode 0600 and fills `GATEWAY_CLIENT_KEY` plus the other generated secrets. The second command copies the llama-server API key into `LLAMA_SERVER_API_KEY`. Do not change `LITELLM_SALT_KEY` after first start.
 
 ## Enable AWS only when needed
 

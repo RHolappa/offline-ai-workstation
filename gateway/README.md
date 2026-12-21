@@ -73,6 +73,7 @@ Confirm that the model list shows `qwen4` and that port 4000 is free. If your in
 
 ```sh
 python3 init.py
+sudo cat /srv/ai/stack/llama.key | python3 init.py --llama-key-stdin
 sudo install -d -o 65532 -g 65532 -m 700 logs
 sudo docker compose -f docker-compose.yml -f docker-compose.offline.yml up -d --wait litellm
 sudo docker compose exec -T litellm python /app/check.py offline
@@ -86,7 +87,7 @@ sudo docker compose exec -T litellm python /app/check.py health
 sudo docker compose exec -T litellm python /app/check.py local
 ```
 
-`init.py` creates `.env` with mode 0600: master key, Open WebUI key, database salt, and password. On an existing file it adds only missing values and fills empty defaults such as `AWS_REGION`. Do not change `LITELLM_SALT_KEY` after first start. Keep `LITELLM_MASTER_KEY` for administration only. `activate.sh` starts the database and adds the `open-webui` key with `keys.py ensure-client`.
+`init.py` creates `.env` with mode 0600: master key, Open WebUI key, database salt, and password. On an existing file it adds only missing values and fills empty defaults such as `AWS_REGION`. Do not change `LITELLM_SALT_KEY` after first start. Keep `LITELLM_MASTER_KEY` for administration only. `--llama-key-stdin` copies the llama-server API key into `LLAMA_SERVER_API_KEY` without putting it on the command line. Without it the gateway's local routes get HTTP 401 from llama-server. `activate.sh` starts the database and adds the `open-webui` key with `keys.py ensure-client`.
 
 The offline overlay replaces AWS credentials with test values and sends Bedrock plus container HTTPS through closed local port 9. The rest of the machine network stays unchanged. This simulates a disconnect. Real network isolation is used in `test.sh`.
 

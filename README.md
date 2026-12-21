@@ -103,11 +103,11 @@ Read [SECURITY.md](SECURITY.md) before exposing the machine to any network.
 
 ## Status and caveats
 
-The AMD64 package plan resolved in Ubuntu 24.04. A small package installed from a local APT index, Telegram library wheels installed from a local cache, and an AMD64 Ubuntu image exported correctly on Apple Silicon. The four service manifests and model metadata were checked.
+The AMD64 package plan resolved in Ubuntu 24.04. A small package installed from a local APT index, and an AMD64 Ubuntu image exported correctly on Apple Silicon. The four service manifests and model metadata were checked.
 
 **The full media build, NVIDIA boot, CUDA compilation, offline OCR, and end-to-end search still need a rehearsal.** Do that on a spare disk before relying on the kit.
 
-The original printed source guide ended some Compose, archive-search, and agent sections before their logic was complete, and it labelled several integrations untested. This repository supplies replacement Compose and archive-search files. It does not reconstruct a Telegram application, a memory MCP service, or other private workstation modules.
+**Out of scope:** chat bots, agent frameworks, and memory services. The kit stops at a local chat, document search, and an optional gateway, so the attack surface stays small.
 
 Speech, SearXNG, Finna, and Europeana remain optional. Archive search and web search need a network when used. Those live integrations have not been tested from this repository.
 

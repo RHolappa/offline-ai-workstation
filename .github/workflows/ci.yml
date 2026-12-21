@@ -90,8 +90,8 @@ jobs:
         run: python3 scripts/validate_config.py
       - name: Docker Compose config
         run: |
-          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo docker compose -f installer/compose.yaml config --quiet
-          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo docker compose -f installer/compose.yaml --profile online config --quiet
+          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo LLAMA_API_KEY=demo docker compose -f installer/compose.yaml config --quiet
+          WEBUI_SECRET_KEY=demo QDRANT_API_KEY=demo LLAMA_API_KEY=demo docker compose -f installer/compose.yaml --profile online config --quiet
           python3 gateway/init.py
           docker compose -f gateway/docker-compose.yml config --quiet
           docker compose -f gateway/docker-compose.yml -f gateway/docker-compose.offline.yml config --quiet
