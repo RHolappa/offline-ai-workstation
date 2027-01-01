@@ -17,10 +17,8 @@ python3 -m ruff check kit installer gateway remote tests scripts
 python3 -m pytest --cov
 python3 scripts/validate_config.py
 python3 scripts/sanitize_check.py
-shellcheck kit/prepare/packages.sh installer/install.sh installer/backup.sh \
-  gateway/activate.sh gateway/test.sh gateway/qwen_context.sh remote/*.sh
-bash -n kit/prepare/packages.sh installer/install.sh installer/backup.sh \
-  gateway/activate.sh gateway/test.sh gateway/qwen_context.sh remote/*.sh
+shellcheck kit/prepare/packages.sh installer/*.sh gateway/*.sh remote/*.sh remote/opencode
+for file in kit/prepare/packages.sh installer/*.sh gateway/*.sh remote/*.sh remote/opencode; do bash -n "$file"; done
 ```
 
 Unit tests use small fixtures. They do not download models or call AWS. `python3 kit/prepare.py check-packages` performs a connected AMD64 dependency resolution and needs Docker.

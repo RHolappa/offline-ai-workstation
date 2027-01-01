@@ -59,17 +59,20 @@ jobs:
           sudo apt-get install -y shellcheck
       - name: ShellCheck
         run: |
-          shellcheck kit/prepare/packages.sh installer/install.sh installer/backup.sh \
-            gateway/activate.sh gateway/test.sh gateway/qwen_context.sh \
+          shellcheck kit/prepare/packages.sh installer/install.sh installer/backup.sh installer/update-webui.sh \
+            gateway/activate.sh gateway/test.sh gateway/qwen_context.sh gateway/qwen_batch.sh gateway/qwen_tune.sh \
             remote/edit.sh remote/opencode remote/open-service.sh remote/fix-dns.sh
       - name: Bash syntax
         run: |
           bash -n kit/prepare/packages.sh
           bash -n installer/install.sh
           bash -n installer/backup.sh
+          bash -n installer/update-webui.sh
           bash -n gateway/activate.sh
           bash -n gateway/test.sh
           bash -n gateway/qwen_context.sh
+          bash -n gateway/qwen_batch.sh
+          bash -n gateway/qwen_tune.sh
           bash -n remote/edit.sh
           bash -n remote/opencode
           bash -n remote/open-service.sh

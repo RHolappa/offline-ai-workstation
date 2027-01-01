@@ -1,7 +1,9 @@
 """Static and unit checks for the LiteLLM gateway. No AWS or live LiteLLM required."""
 import argparse
 import ast
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -54,6 +56,87 @@ class OpenWebUI(unittest.TestCase):
         ):
             with self.assertRaises(SystemExit):
                 self.ui.updated({**self.original, **changes}, "test-client")
+
+    def test_only_tried_versions_reach_sign_in(self):
+        for version, tried in (("0.14.0", True), ("0.14.3", True), ("0.14.4", False), (None, False)):
+            with (
+                self.subTest(version=version),
+                patch.object(self.ui, "call", return_value={"version": version}) as call,
+                patch.object(self.ui.sys, "stdin") as stdin,
+                patch("builtins.input", return_value="") as ask,
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                stdin.isatty.return_value = True
+                if tried:
+                    self.ui.main()
+                else:
+                    with self.assertRaisesRegex(SystemExit, "has not been tried"):
+                        self.ui.main()
+                self.assertEqual(ask.called, tried)
+                call.assert_called_once_with("/api/version")
+
+
+class LargerBatch(unittest.TestCase):
+    """Runs qwen_batch.sh with fake system commands in a temporary folder."""
+
+    OLD, NEW = "-c 65536 -np 2 -fa on", "-c 65536 -np 2 -b 2048 -ub 2048 -fa on"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "bin").mkdir()
+        (self.root / "llama.key").write_text("test-key-1")
+        self.conf = self.root / "context.conf"
+        script = (ROOT / "qwen_context.sh").read_text()
+        self.original = script.split("<<'EOF'\n", 1)[1].split("\nEOF", 1)[0] + "\n"
+        self.conf.write_text(self.original)
+        for name, text in {
+            "id": "echo 0",
+            "systemctl": 'echo "$*" >> "$FAKE/calls"; [ "$1" != is-failed ]',
+            "nvidia-smi": 'case "$*" in *memory.total*) echo "$FAKE_USED, 12282";; *) echo 10000;; esac',
+            "curl": 'echo "$*" >> "$FAKE/curl"; case "$*" in *props*) '
+            'echo \'{"default_generation_settings": {"n_ctx": 32768}}\';; esac',
+        }.items():
+            (self.root / "bin" / name).write_text(f"#!/bin/bash\n{text}\n")
+            (self.root / "bin" / name).chmod(0o755)
+        script = (ROOT / "qwen_batch.sh").read_text()
+        for old, new in (
+            ("/etc/systemd/system/llama-qwen4.service.d/context.conf", str(self.conf)),
+            ("/srv/ai/stack/llama.key", str(self.root / "llama.key")),
+        ):
+            self.assertIn(old, script)
+            script = script.replace(old, new)
+        (self.root / "batch.sh").write_text(script)
+
+    def run_batch(self, *args, used=10300):
+        env = {"PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE": str(self.root), "FAKE_USED": str(used)}
+        command = ["bash", self.root / "batch.sh", *args]
+        return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+
+    def test_apply_repeat_and_restore(self):
+        self.assertEqual(self.run_batch("--restore").returncode, 0)
+        self.assertFalse((self.root / "calls").exists())  # nothing to restore, so no restart
+        done = self.run_batch()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.conf.read_text(), self.original.replace(self.OLD, self.NEW))
+        self.assertNotIn("test-key-1", (self.root / "curl").read_text())
+        self.assertIn("already", self.run_batch().stdout)
+        self.assertEqual(self.run_batch("--restore").returncode, 0)
+        self.assertEqual(self.conf.read_text(), self.original)
+
+    def test_too_little_memory_restores(self):
+        done = self.run_batch(used=11500)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("running with the previous setting", done.stdout)
+        self.assertEqual(self.conf.read_text(), self.original)
+
+    def test_unexpected_setting_is_left_alone(self):
+        self.conf.write_text("[Service]\n")
+        self.assertEqual(self.run_batch().returncode, 1)
+        self.assertEqual(self.conf.read_text(), "[Service]\n")
+        self.assertFalse((self.root / "calls").exists())
 
 
 class Gateway(unittest.TestCase):

@@ -2,6 +2,7 @@ import os
 import runpy
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -130,3 +131,50 @@ class RemoteAccess(unittest.TestCase):
         env["TS_HOSTNAME"] = "bad host"
         opencode = subprocess.run(["bash", "remote/opencode", "--close"], env=env, capture_output=True, text=True)
         self.assertNotEqual(opencode.returncode, 0)
+
+
+class OpenCodeKey(unittest.TestCase):
+    """The gateway key goes only to a port that your own ssh process listens on."""
+
+    def run_test(self, *listeners):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "bin").mkdir()
+        (root / "key").write_text("test-key-1")
+        (root / "key").chmod(0o600)
+        (root / "listeners").write_text("".join(f"p1\nc{name}\nu{uid}\n" for name, uid in listeners))
+        curl = 'printf "%s\\n" "$*" >> "$FAKE/curl"\ncase "$*" in *-K*) cat >> "$FAKE/stdin";; esac\n'
+        for name, text in {
+            "lsof": 'cat "$FAKE/listeners"\n',
+            "curl": curl + 'echo \'{"data": [{"id": "local-only"}], "results": []}\'\n',
+            "ssh": 'touch "$FAKE/ssh"\nexit 1\n',
+            "pgrep": "exit 1\n",
+        }.items():
+            (root / "bin" / name).write_text("#!/bin/bash\n" + text)
+            (root / "bin" / name).chmod(0o755)
+        env = {
+            **os.environ,
+            "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+            "FAKE": str(root),
+            "OPENCODE_GATEWAY_KEY": str(root / "key"),
+            "TS_HOSTNAME": "workstation",
+        }
+        command = ["bash", "remote/opencode", "--test"]
+        return root, subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
+
+    def test_own_tunnel_gets_the_key_outside_the_command_line(self):
+        root, done = self.run_test(("ssh", os.getuid()))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("local-only", done.stdout)
+        self.assertIn("Bearer test-key-1", (root / "stdin").read_text())
+        self.assertNotIn("test-key-1", (root / "curl").read_text())
+
+    def test_other_listener_never_gets_the_key(self):
+        own = os.getuid()
+        for listeners in ((("python3", own),), (("ssh", own + 1),), (("ssh", own), ("nc", own))):
+            with self.subTest(listeners=listeners):
+                root, done = self.run_test(*listeners)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn("already used", done.stderr)
+                self.assertFalse((root / "curl").exists() or (root / "ssh").exists())

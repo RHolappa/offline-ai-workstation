@@ -10,7 +10,7 @@ The installer expects:
 - At least 140 GB free on the Ubuntu SSD after installation, plus room for documents
 - A separate 128 GB or larger USB SSD or stick for the offline kit, with an exFAT data partition
 
-The CUDA build targets architecture 89. A different GPU needs a matching `CMAKE_CUDA_ARCHITECTURES` value and a fresh rehearsal.
+The CUDA build targets architecture 89. A different GPU needs a matching `CMAKE_CUDA_ARCHITECTURES` value in `installer/install.sh` and `gateway/llama_upgrade.py`, and a fresh rehearsal.
 
 The scripts have no shared-disk or WSL mode. Use a regular administrator account whose name is not `ai`.
 

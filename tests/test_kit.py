@@ -1,8 +1,10 @@
+import contextlib
 import hashlib
 import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import tarfile
 import tempfile
@@ -227,9 +229,12 @@ class OfflineKit(unittest.TestCase):
             "kit/prepare/packages.sh",
             "installer/install.sh",
             "installer/backup.sh",
+            "installer/update-webui.sh",
             "gateway/activate.sh",
             "gateway/test.sh",
             "gateway/qwen_context.sh",
+            "gateway/qwen_batch.sh",
+            "gateway/qwen_tune.sh",
             "remote/edit.sh",
             "remote/opencode",
             "remote/open-service.sh",
@@ -242,6 +247,119 @@ class OfflineKit(unittest.TestCase):
         self.assertTrue(Path("kit/prepare/models.json").is_file())
         self.assertEqual(prepare.HERE, Path(__file__).resolve().parents[1])
         self.assertEqual(prepare.USB_NAME, "AI-USB")
+
+
+class WebuiUpdate(unittest.TestCase):
+    """Runs the whole update script against a fake docker and curl in a temporary folder."""
+
+    SCRIPT = Path("installer/update-webui.sh")
+    # The new version migrates the database and dies without closing it, so its WAL stays behind.
+    DOCKER = """#!/usr/bin/env python3
+import os, sqlite3, sys
+from pathlib import Path
+root, args = Path(os.environ['FAKE_ROOT']), sys.argv[1:]
+with open(root / 'calls', 'a') as log:
+    print(*args, file=log)
+state, data = root / 'version', root / 'data/webui'
+if args[:2] == ['compose', 'stop']:
+    state.write_text('')
+elif args[:2] == ['compose', 'start']:
+    state.write_text('0.14.0')
+elif args[:2] == ['compose', 'up']:
+    tag = [a.split() for a in (root / 'calls').read_text().splitlines() if a.startswith('tag')][-1][1]
+    if tag.endswith('before-0.14.3'):
+        state.write_text('0.14.0')
+    else:
+        (data / 'cache/new').touch()
+        db = sqlite3.connect(data / 'webui.db')
+        db.execute('PRAGMA wal_autocheckpoint=0')
+        db.execute("UPDATE version SET v='new'")
+        db.commit()
+        state.write_text(os.environ['FAKE_RESULT'])
+        os._exit(0)
+"""
+    CURL = """#!/bin/bash
+version=$(cat "$FAKE_ROOT/version")
+[[ -n $version ]] && printf '{"version": "%s"}' "$version"
+"""
+
+    def write_archive(self, path):
+        with tarfile.open(path, "w") as archive:
+            for name, value in (
+                ("config.json", {"os": "linux", "architecture": "amd64"}),
+                ("manifest.json", [{"Config": "config.json", "RepoTags": ["ai-usb/webui:0.14.3"]}]),
+            ):
+                raw = json.dumps(value).encode()
+                entry = tarfile.TarInfo(name)
+                entry.size = len(raw)
+                archive.addfile(entry, io.BytesIO(raw))
+
+    def run_update(self, result, tar=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for folder in ("bin", "stack", "data/webui/cache"):
+            (root / folder).mkdir(parents=True)
+        tools = {"docker": self.DOCKER, "curl": self.CURL, "sha256sum": "#!/bin/sh\nexit 0\n"}
+        if tar:
+            tools["tar"] = tar
+        for name, text in tools.items():
+            (root / "bin" / name).write_text(text)
+            (root / "bin" / name).chmod(0o755)
+        (root / "version").write_text("0.14.0")
+        (root / "data/webui/cache/old").touch()
+        with contextlib.closing(sqlite3.connect(root / "data/webui/webui.db")) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE version(v)")
+            db.execute("INSERT INTO version VALUES('old')")
+            db.commit()
+        self.write_archive(root / "webui.tar")
+        script = self.SCRIPT.read_text()
+        for old, new in (
+            ("/srv/ai", str(root)),
+            ("$EUID = 0", "0 = 0"),
+            ("seq 120", "seq 2"),
+            ("sleep 5", "sleep 0"),
+        ):
+            self.assertIn(old, script)
+            script = script.replace(old, new)
+        (root / "update.sh").write_text(script)
+        env = {"PATH": f"{root / 'bin'}:{os.environ['PATH']}", "FAKE_ROOT": str(root), "FAKE_RESULT": result}
+        command = ["bash", root / "update.sh", root / "webui.tar", "0" * 64, "0.14.3"]
+        return root, subprocess.run(command, capture_output=True, text=True, timeout=60, env=env)
+
+    def database(self, folder):
+        with contextlib.closing(sqlite3.connect(folder / "webui.db")) as db:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
+            return db.execute("SELECT v FROM version").fetchall()
+
+    def test_failed_update_restores_the_old_database(self):
+        root, done = self.run_update("")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Open WebUI 0.14.0 is back", done.stderr)
+        self.assertEqual((root / "version").read_text(), "0.14.0")
+        data = root / "data/webui"
+        self.assertEqual({p.name for p in (data / "cache").iterdir()}, {"old", "new"})
+        self.assertEqual(self.database(data), [("old",)])
+        (failed,) = (root / "data").glob("webui.failed-*")
+        self.assertTrue((failed / "webui.db-wal").stat().st_size)
+        self.assertEqual(self.database(failed), [("new",)])
+        self.assertEqual({p.name for p in (root / "data").iterdir()}, {"webui", failed.name})
+
+    def test_successful_update_keeps_new_data(self):
+        root, done = self.run_update("0.14.3")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.database(root / "data/webui"), [("new",)])
+        self.assertFalse(list((root / "data").glob("webui.failed-*")))
+        (backup,) = (root / "backup").iterdir()
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+
+    def test_failed_backup_starts_the_old_version_again(self):
+        root, done = self.run_update("0.14.3", tar="#!/bin/sh\nexit 1\n")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual((root / "version").read_text(), "0.14.0")
+        self.assertNotIn("compose up", (root / "calls").read_text())
+        self.assertEqual(self.database(root / "data/webui"), [("old",)])
 
 
 if __name__ == "__main__":

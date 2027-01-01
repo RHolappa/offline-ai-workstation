@@ -5,6 +5,7 @@
 #   remote/opencode            start OpenCode in the current directory
 #   remote/opencode --test     check the tunnel, key, and model list
 #   remote/opencode --close    close the tunnel
+#   remote/opencode --audit    show what was done over each model connection (no tunnel needed)
 set -euo pipefail
 PORT=14000
 SEARCH=18080
@@ -14,9 +15,20 @@ if [[ ! $SSH_HOST =~ ^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$ ]]; then
     echo "TS_HOSTNAME must be a short DNS label." >&2
     exit 1
 fi
-open_port() { nc -z 127.0.0.1 "$PORT" 2>/dev/null && nc -z 127.0.0.1 "$SEARCH" 2>/dev/null; }
+# Trust a port only when your own ssh process listens on it. Otherwise the key could go to another program.
+own_port() {
+    local info
+    info=$(lsof -nP -iTCP:"$1" -sTCP:LISTEN -Fcu 2>/dev/null) || return 1
+    awk -v user="u$(id -u)" '/^c/ { seen = 1; if ($0 != "cssh") bad = 1 } /^u/ && $0 != user { bad = 1 }
+        END { exit !(seen && !bad) }' <<< "$info"
+}
+open_port() { own_port "$PORT" && own_port "$SEARCH"; }
 tunnel_pid() { pgrep -f "ssh .*-L 127.0.0.1:$PORT:127.0.0.1:4000 .*${SSH_HOST}" || true; }
 
+if [ "${1:-}" = "--audit" ]; then
+    shift
+    exec python3 "$(dirname "$(readlink -f "$0")")/opencode_audit.py" "$@"
+fi
 if [ "${1:-}" = "--close" ]; then
     pid=$(tunnel_pid)
     if [ -n "$pid" ]; then
@@ -49,17 +61,13 @@ if ! open_port; then
     ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -L 127.0.0.1:$PORT:127.0.0.1:4000 -L 127.0.0.1:$SEARCH:127.0.0.1:8080 "$SSH_HOST"
     for _ in $(seq 20); do open_port && break; sleep 0.5; done
-    open_port || { echo "Tunnel did not open." >&2; exit 1; }
+    open_port || { echo "Tunnel did not open, or something other than your own ssh listens on the port." >&2; exit 1; }
 fi
 if [ "${1:-}" = "--test" ]; then
-    header=$(mktemp)
-    chmod 600 "$header"
-    trap 'rm -f "$header"' EXIT
-    printf 'Authorization: Bearer %s\n' "$(cat "$KEY")" > "$header"
-    curl -fsS -m 10 -H @"$header" "http://127.0.0.1:$PORT/v1/models" \
+    # curl reads the key from standard input, so it is neither on the command line nor in a temporary file.
+    printf 'header = "Authorization: Bearer %s"\n' "$(cat "$KEY")" \
+        | curl -fsS -m 10 -K - "http://127.0.0.1:$PORT/v1/models" \
         | python3 -c 'import json,sys; print("OK  models:", ", ".join(m["id"] for m in json.load(sys.stdin)["data"]))'
-    rm -f "$header"
-    trap - EXIT
     curl -fsS -m 20 "http://127.0.0.1:$SEARCH/search?q=opencode&format=json" \
         | python3 -c 'import json,sys; print("OK  search:", len(json.load(sys.stdin).get("results", [])), "results")'
     exit 0

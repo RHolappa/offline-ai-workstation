@@ -50,7 +50,7 @@ The driver comes from Ubuntu's [precompiled NVIDIA modules](https://documentatio
 
 | Local endpoint | Expected service |
 | --- | --- |
-| 127.0.0.1:3000 | Open WebUI |
+| 127.0.0.1:3000 | Open WebUI v0.14.3 (v0.14.0 on media built before this version was pinned) |
 | 127.0.0.1:8081 | llama.cpp, local Qwen4, with generated API key |
 | 127.0.0.1:6333 | Qdrant with generated API key |
 | 127.0.0.1:5001 | Docling Serve with bundled models |
@@ -63,7 +63,28 @@ The driver comes from Ubuntu's [precompiled NVIDIA modules](https://documentatio
 - **Backups:** initialize restic on a separate external volume, then run `sudo bash /var/lib/ai-offline/installer/backup.sh "/media/$USER/BACKUP"`. The script pauses running stack containers and restarts them on exit. It includes data, documents, application secrets, and inbox, and excludes downloadable models.
 - **SearXNG:** only if the workstation will be connected later, run `sudo docker compose -f /srv/ai/stack/compose.yaml --profile online up -d --pull never searxng`, enable Web Search in Open WebUI, and review the query destination.
 - **Archive queries:** inspect `installer/archives.py` before pasting it into Workspace → Tools. It sends search terms to Finna or Europeana. Do not enable external tools in private chats. These integrations have not been tested live.
-- **Updates:** require new media or an independently verified update bundle. Avoid `docker compose pull` with this offline configuration.
+- **Updates:** require new media or an independently verified update bundle. Avoid `docker compose pull` with this offline configuration. Open WebUI has its own update script, described below. For llama.cpp see [performance.md](performance.md).
+
+## Updating only Open WebUI
+
+On a connected computer with Docker, from a checkout of this repository, export the pinned image:
+
+```sh
+version=0.14.3
+ref=$(python3 -c 'import json; print(json.load(open("kit/prepare/images.json"))["webui"])')
+docker pull --platform=linux/amd64 "$ref"
+docker tag "$ref" "ai-usb/webui:$version"
+docker image save --platform=linux/amd64 "ai-usb/webui:$version" -o webui.tar
+shasum -a 256 webui.tar
+```
+
+Write the hash down separately and move `webui.tar` to the workstation. Then run there, from a checkout of this repository:
+
+```sh
+sudo bash installer/update-webui.sh webui.tar SHA256 0.14.3
+```
+
+The script checks the archive, keeps the old image as `ai-usb/webui:before-0.14.3`, and backs up `/srv/ai/data/webui` to `/srv/ai/backup`. If the new version does not come up, it restores both. The failed version's data then stays in `/srv/ai/data/webui.failed-*` until you delete it. The backup contains chats and password hashes, so keep it private.
 
 ## Upgrading an install made before the llama-server API key
 

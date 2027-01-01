@@ -1,4 +1,4 @@
-"""Add a gateway connection through the Open WebUI 0.14.0 admin API on the Ubuntu host."""
+"""Add a gateway connection through the Open WebUI admin API on the Ubuntu host."""
 import copy
 import getpass
 import http.client
@@ -10,6 +10,8 @@ from pathlib import Path
 URL = "http://127.0.0.1:4000/v1"
 DIRECT = "http://127.0.0.1:8081/v1"
 ROOT = Path(__file__).resolve().parent
+# The admin API can change. Add a version only after adding a connection has been tried with it.
+VERSIONS = ("0.14.0", "0.14.3")
 
 
 def call(path, token=None, data=None):
@@ -49,8 +51,14 @@ def updated(old, key):
 
 
 def main():
-    if not sys.stdin.isatty() or call("/api/version").get("version") != "0.14.0":
-        raise SystemExit("Open a local terminal and check the Open WebUI version.")
+    if not sys.stdin.isatty():
+        raise SystemExit("Run this in your own terminal. It asks for the admin password.")
+    version = call("/api/version").get("version")
+    if version not in VERSIONS:
+        raise SystemExit(
+            f"Open WebUI {version} has not been tried. Supported versions: {', '.join(VERSIONS)}. "
+            "Settings were not changed."
+        )
     print("Add a parallel connection. Press Enter to skip this step.", file=sys.stderr)
     print("Open WebUI admin email: ", end="", flush=True, file=sys.stderr)
     email = input().strip()
