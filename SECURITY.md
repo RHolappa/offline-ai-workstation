@@ -5,6 +5,7 @@ This project is designed for a workstation that can run local inference with the
 ## Design
 
 - **Loopback binding.** Open WebUI, llama-server, Qdrant, Docling, SearXNG, Whisper, LiteLLM, and Postgres listen on `127.0.0.1` only. Docker port publishing uses explicit loopback addresses. UFW denies incoming connections by default.
+- **llama-server API key.** The installer generates `/srv/ai/stack/llama.key` (root only, mode 0600). systemd hands it to `llama-server` as a private credential, and Open WebUI and the gateway send it as a bearer token. Other local users, processes, and web pages open in a browser on the workstation cannot use the model directly or bypass the gateway audit log. Only `/health` and `/v1/models` answer without the key. Docling and Whisper still have no key: keep untrusted local users off the workstation.
 - **No prompt or content logging.** The gateway audit log records route, model, token counts, cost, duration, key alias, and error class. Prompts, replies, API keys, and provider error text are not written to `logs/audit.jsonl`. LiteLLM message logging and error-log storage are disabled. The LiteLLM container uses the `none` logging driver so provider errors cannot leak request content to Docker logs.
 - **Least-privilege Bedrock IAM.** The runtime policy in `gateway/bedrock-eu-least-privilege.json` allows `InvokeModel` and `InvokeModelWithResponseStream` only through the configured EU inference profiles. Replace `<ACCOUNT_ID>` and `<AWS_REGION>` before attaching it. Do not grant console login, Marketplace subscribe, or `global.` profiles to the gateway identity.
 - **Virtual keys.** Each client receives a LiteLLM virtual key stored in Postgres. Keys can be limited by model, budget, and request rate, and can be blocked or deleted immediately. The master key stays on the workstation.
@@ -16,7 +17,7 @@ This project is designed for a workstation that can run local inference with the
 - `OFFLINE_MODE` in Open WebUI requires local model files. It does not isolate the host from the network.
 - The `resilient` route tries Bedrock first. A local fallback reply can still mean AWS already received the request. Use `local-only` for content that must stay on the workstation.
 - SearXNG, Finna, and Europeana send query text to external services when enabled.
-- Telegram, MCP memory services, and other agents from the original private workstation are not part of this repository.
+- Chat bots, agent frameworks, and memory services are out of scope and are not installed.
 
 ## Reporting a vulnerability
 

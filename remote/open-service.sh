@@ -30,7 +30,7 @@ if [[ ! -x "$chrome" ]]; then
     exit 1
 fi
 
-if ! /usr/bin/dig +time=2 +tries=1 +short @100.100.100.100 "$name" A | /usr/bin/grep -Fxq "$ip"; then
+if ! /usr/bin/grep -Fxq "$ip" <<< "$(/usr/bin/dig +time=2 +tries=1 +short @100.100.100.100 "$name" A)"; then
     echo "Tailscale did not confirm the workstation address. Check the Tailscale connection."
     exit 1
 fi

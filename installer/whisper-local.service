@@ -10,6 +10,16 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+UMask=0077
 ExecStart=/srv/ai/whisper/build/bin/whisper-server -m /srv/ai/models/speech/ggml-large-v3-turbo.bin -l auto --convert --host 127.0.0.1 --port 8082
 
 [Install]

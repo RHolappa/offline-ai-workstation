@@ -105,6 +105,22 @@ class Gateway(unittest.TestCase):
         env.chmod(0o644)
         self.assertNotEqual(subprocess.run(self.init, cwd=self.work, capture_output=True).returncode, 0)
 
+    def test_init_reads_llama_key_from_stdin(self):
+        env = self.work / ".env"
+        run = [*self.init, "--llama-key-stdin"]
+        result = subprocess.run(run, cwd=self.work, input="a" * 64 + "\n", check=True, capture_output=True, text=True)
+        self.assertNotIn("a" * 64, result.stdout + result.stderr)
+        lines = env.read_text().splitlines()
+        found = [x for x in lines if x.startswith("LLAMA_SERVER_API_KEY=")]
+        self.assertEqual(found, ["LLAMA_SERVER_API_KEY=" + "a" * 64])
+        self.assertEqual(stat.S_IMODE(env.stat().st_mode), 0o600)
+        for bad in ("", "short", "a" * 20 + "\nX=1", "a b" * 10):
+            with self.subTest(bad=bad):
+                failed = subprocess.run(run, cwd=self.work, input=bad, capture_output=True, text=True)
+                self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(lines, env.read_text().splitlines())
+        self.assertNotEqual(subprocess.run([*self.init, "--other"], cwd=self.work, capture_output=True).returncode, 0)
+
     def test_init_fills_empty_defaults_and_rejects_symlink(self):
         env = self.work / ".env"
         text = env.read_text().replace("AWS_REGION=eu-north-1", "AWS_REGION=")

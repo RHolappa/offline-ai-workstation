@@ -25,7 +25,7 @@ name="${host}.${domain}"
 file="/etc/resolver/$domain"
 resolver=100.100.100.100
 
-if ! /usr/bin/dig +time=2 +tries=1 +short @"$resolver" "$name" A | /usr/bin/grep -Fxq "$expected"; then
+if ! /usr/bin/grep -Fxq "$expected" <<< "$(/usr/bin/dig +time=2 +tries=1 +short @"$resolver" "$name" A)"; then
     echo "Tailscale did not confirm the workstation address. Check the Tailscale connection."
     exit 1
 fi
@@ -45,7 +45,7 @@ else
 fi
 
 for _ in {1..15}; do
-    if /usr/bin/dscacheutil -q host -a name "$name" | /usr/bin/grep -Fq "ip_address: $expected"; then
+    if /usr/bin/grep -Fq "ip_address: $expected" <<< "$(/usr/bin/dscacheutil -q host -a name "$name")"; then
         code=$(/usr/bin/curl -qsS --noproxy '*' --max-time 8 -o /dev/null -w '%{http_code}' "https://$name:8443/")
         if [[ "$code" == 200 ]]; then
             echo "The workstation responds. Open https://$name:8443/ in the browser."

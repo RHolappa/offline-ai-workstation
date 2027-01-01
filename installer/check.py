@@ -29,25 +29,26 @@ def check_bindings(output):
             raise SystemExit(f"Unexpected network exposure: {address}. Stop the service and inspect.")
 
 
-def main():
-    env_path = Path("/srv/ai/stack/.env")
+def read_secret(name, env_path=Path("/srv/ai/stack/.env")):
     try:
-        key = next(
-            x.split("=", 1)[1]
-            for x in env_path.read_text().splitlines()
-            if x.startswith("QDRANT_API_KEY=")
-        )
+        value = next(x.split("=", 1)[1] for x in env_path.read_text().splitlines() if x.startswith(name + "="))
     except (OSError, StopIteration) as exc:
-        raise SystemExit("QDRANT_API_KEY is missing from /srv/ai/stack/.env") from exc
-    if not key:
-        raise SystemExit("QDRANT_API_KEY is empty in /srv/ai/stack/.env")
+        raise SystemExit(f"{name} is missing from {env_path}") from exc
+    if not value:
+        raise SystemExit(f"{name} is empty in {env_path}")
+    return value
+
+
+def main():
+    key = read_secret("QDRANT_API_KEY")
+    llama = {"Authorization": "Bearer " + read_secret("LLAMA_API_KEY")}
     pending = {3000: "/health", 6333: "/collections", 5001: "/health", 8081: "/v1/models"}
     start = time.monotonic()
     while pending:
         check_bindings(subprocess.check_output(["ss", "-H", "-ltn"], text=True))
         for port, path in list(pending.items()):
             try:
-                reply = probe(port, path, {"api-key": key} if port == 6333 else {})
+                reply = probe(port, path, {6333: {"api-key": key}, 8081: llama}.get(port, {}))
             except (error.URLError, TimeoutError, ConnectionError):
                 continue
             if port == 8081 and "qwen4" not in [m["id"] for m in json.loads(reply)["data"]]:
@@ -58,10 +59,20 @@ def main():
             raise SystemExit(f"Services not ready: {pending}. Check journalctl and docker compose logs.")
         if pending:
             time.sleep(4)
+    # llama-server is up now. A protected endpoint must refuse a request without the key.
+    try:
+        probe(8081, "/props")
+    except error.HTTPError as exc:
+        if exc.code != 401:
+            raise SystemExit(f"llama-server /props returned HTTP {exc.code} without a key. Expected 401.") from exc
+    except (error.URLError, TimeoutError, ConnectionError) as exc:
+        raise SystemExit("llama-server stopped answering during the API key check.") from exc
+    else:
+        raise SystemExit("llama-server answered without an API key. Check llama-qwen4.service.")
     response = probe(
         8081,
         "/v1/chat/completions",
-        {"Content-Type": "application/json"},
+        {"Content-Type": "application/json", **llama},
         {
             "model": "qwen4",
             "messages": [{"role": "user", "content": "Reply with only the word OK."}],

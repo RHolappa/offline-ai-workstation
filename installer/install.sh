@@ -51,7 +51,7 @@ if [[ $stage = packages ]]; then
         touch "$state/owned"
     fi
     install -d -m 755 "$ai" "$state/installer"
-    install -d -m 700 "$ai"/{stack,data,docs,records,notes,inbox,agent}
+    install -d -m 700 "$ai"/{stack,data,docs,records,notes,inbox}
     install -d -o ai -g ai "$ai"/{llama,whisper}
     while read -r hash file; do
         case "$file" in
@@ -105,6 +105,9 @@ if [[ $stage = services ]]; then
         --entrypoint nvidia-smi ai-usb/webui:offline
     build llama llama-server -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89 \
         -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_TESTS=OFF
+    if [[ ! -s "$ai/stack/llama.key" ]]; then
+        (umask 077; openssl rand -hex 32 > "$ai/stack/llama.key")
+    fi
     install -m 644 llama-qwen4.service /etc/systemd/system/
     systemctl daemon-reload
     systemctl enable --now llama-qwen4
@@ -138,6 +141,7 @@ print("Reranking score", rank.predict([("Test", "The test succeeded.")]))
         if [[ ! -s .env ]]; then
             printf 'WEBUI_SECRET_KEY=%s\nQDRANT_API_KEY=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
         fi
+        grep -q '^LLAMA_API_KEY=' .env || printf 'LLAMA_API_KEY=%s\n' "$(cat llama.key)" >> .env
         if [[ ! -s searxng/settings.yml ]]; then
             mkdir -p searxng
             printf 'use_default_settings: true\nserver:\n  secret_key: "%s"\nsearch:\n  formats: [html, json]\n' \
@@ -148,8 +152,6 @@ print("Reranking score", rank.predict([("Test", "The test succeeded.")]))
         docker compose config --quiet
         docker compose up -d --pull never
     )
-    python3 -m venv "$ai/agent/venv"
-    "$ai/agent/venv/bin/pip" install --no-index --find-links="$state/repo/wheels" 'python-telegram-bot==22.8'
     touch "$state/services"
 fi
 docker compose -f "$ai/stack/compose.yaml" ps

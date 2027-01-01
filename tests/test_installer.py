@@ -18,6 +18,8 @@ class InstallerFiles(unittest.TestCase):
         self.assertIn("--host 127.0.0.1 --port 8082", whisper)
         self.assertIn("User=ai", llama)
         self.assertIn("NoNewPrivileges=true", llama)
+        self.assertIn("LoadCredential=llama.key:/srv/ai/stack/llama.key", llama)
+        self.assertIn("--api-key-file %d/llama.key", llama)
         self.assertIn("ProtectSystem=strict", whisper)
         self.assertNotIn("0.0.0.0", llama + whisper)
 
@@ -41,7 +43,7 @@ class InstallerFiles(unittest.TestCase):
         self.assertIn("chmod 644 searxng/settings.yml", install)
         self.assertIn("umask 077", install)
         self.assertIn("mountpoint -q", backup)
-        self.assertIn("/srv/ai/{data,docs,stack,records,notes,inbox,agent}", backup)
+        self.assertIn("/srv/ai/{data,docs,stack,records,notes,inbox}", backup)
         usage = subprocess.run(["bash", "installer/install.sh"], capture_output=True, text=True)
         self.assertEqual(usage.returncode, 2)
         missing = subprocess.run(["bash", "installer/backup.sh"], capture_output=True, text=True)

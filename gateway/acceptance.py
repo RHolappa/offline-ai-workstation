@@ -210,14 +210,18 @@ def exercise(proxy, local, bedrock):
         ("local-only", {"fallbacks": ["eu-bedrock"]}),
         ("local-only", {"api_base": "http://127.0.0.1:8082"}),
         ("resilient", {"aws_region_name": "us-east-1"}),
+        ("local-only", {"metadata": {"tags": ["eu-bedrock"]}}),
+        ("local-only", {"metadata": {"model_group": "eu-opus"}}),
     ]:
         status = check.chat(route, **fields)[0]
-        require(400 <= status < 500, f"Routing override was accepted: {route} {sorted(fields)} HTTP {status}")
+        require(400 <= status < 500, f"Routing override was accepted: {route} {fields} HTTP {status}")
     require(not calls, "A rejected request reached a model")
-    # LiteLLM 1.114 strips a client previous_models field itself. The final log
-    # check confirms the prompt does not reach the audit row through that path.
-    status = check.chat("local-only", metadata={"previous_models": [{"error": check.PROMPT}]})[0]
-    require(status == 200 or 400 <= status < 500, f"Client metadata HTTP {status}")
+    # LiteLLM 1.114 strips a client previous_models field and drops metadata that
+    # is not a JSON object. The final log check confirms the prompt does not reach
+    # the audit row through those paths.
+    for metadata in ({"previous_models": [{"error": check.PROMPT}]}, "not-an-object"):
+        status = check.chat("local-only", metadata=metadata)[0]
+        require(status == 200 or 400 <= status < 500, f"Client metadata HTTP {status}")
     calls.clear()
     print("OK  Keys and routing-override blocks")
 

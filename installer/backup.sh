@@ -18,5 +18,5 @@ if ((${#active[@]})); then
     trap restart EXIT
     docker compose --profile online stop "${active[@]}"
 fi
-restic -r "$repo" backup /srv/ai/{data,docs,stack,records,notes,inbox,agent} \
-    --exclude /srv/ai/agent/venv --exclude /srv/ai/data/webui/cache
+restic -r "$repo" backup /srv/ai/{data,docs,stack,records,notes,inbox} \
+    --exclude /srv/ai/data/webui/cache
