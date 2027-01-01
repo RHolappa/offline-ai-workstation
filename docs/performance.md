@@ -51,4 +51,4 @@ Measured on the [reference hardware](hardware.md) in December 2026, in tokens pe
 | b13725 | 1952 | 56.7 | 56.7 | 76.5 | 54.8 | 47.1 GB |
 | b13725 with MoE cache | 2088 | 75.9 | 78.5 | 111.9 | 69.5 | 26.2 GB |
 
-These come from the maintainer's own workstation, which ran an earlier form of these scripts with Finnish prompts. The versions in this repository add the llama-server API key and have been covered by unit tests only.
+These come from the reference workstation, which has run b13725 with the MoE cache since 31 December 2026. It uses an earlier form of these scripts, with Finnish prompts. The versions in this repository add the llama-server API key and have been covered by unit tests only.

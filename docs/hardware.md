@@ -16,7 +16,7 @@ The scripts have no shared-disk or WSL mode. Use a regular administrator account
 
 ## Reference hardware
 
-The original workstation rehearsal plan used this layout. Treat it as a reference, not a requirement:
+The stack runs 24/7 on a workstation with this layout. Treat it as a reference, not a requirement:
 
 - GPU class: NVIDIA GeForce RTX 4070 Super
 - Memory: 64 GB RAM

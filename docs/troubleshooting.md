@@ -32,6 +32,6 @@
 - **Browser shows a certificate or DNS error.** Use the full MagicDNS name so the certificate can be checked. A custom secure-DNS provider in the browser can bypass local resolution.
 - **Tunnel port busy.** Close the previous session or run `remote/opencode --close`. The helper refuses a port that another program listens on, because the gateway key would go to that program.
 
-## Still unrehearsed
+## What has been tested
 
-The full media build, NVIDIA boot, CUDA compilation, offline OCR, and end-to-end search still need a rehearsal on spare hardware. Treat a clean unit-test run as necessary and not sufficient.
+The stack is tested end to end on the [reference workstation](hardware.md) and runs there 24/7. The newest parts of this repository have not yet run there in this form. The [README](../README.md#status-and-caveats) lists them. On other hardware, treat a clean unit-test run as necessary and not sufficient.
