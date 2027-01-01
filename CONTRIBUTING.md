@@ -23,6 +23,8 @@ for file in kit/prepare/packages.sh installer/*.sh gateway/*.sh remote/*.sh remo
 
 Unit tests use small fixtures. They do not download models or call AWS. `python3 kit/prepare.py check-packages` performs a connected AMD64 dependency resolution and needs Docker.
 
+`sanitize_check.py` knows general patterns only. To guard your own names, hosts, and projects, add them to `.sanitize-local` at the repository root, one regular expression per line. Git ignores that file. Do not add them to the script, because the repository is public.
+
 ## Pull requests
 
 1. Create a branch from `main`.
@@ -30,6 +32,6 @@ Unit tests use small fixtures. They do not download models or call AWS. `python3
 3. Update tests and docs when behavior or paths change.
 4. Confirm the sanitization checks in the pull request still pass: no personal tailnet names, no real Tailscale IPs, no committed credentials.
 
-## Hardware and rehearsal
+## Hardware tests
 
-The full USB build, NVIDIA boot, CUDA compilation, offline OCR, and end-to-end search still need a rehearsal on spare hardware. If you complete that rehearsal, document the Ubuntu image, driver, GPU, and any deviations from the reference build.
+The stack is tested end to end on the reference workstation and runs there 24/7. The parts listed under **Status and caveats** in the README have not yet run there in this form. If you test them, or run the kit on other hardware, document the Ubuntu image, driver, GPU, and any deviations from the reference build.

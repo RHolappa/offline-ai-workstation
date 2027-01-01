@@ -9,13 +9,6 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "remote/connect.py"
-FORBIDDEN = (
-    "tail" + "b89854",
-    "100.81." + "246",
-    "/home/" + "koti",
-    "koti" + "-ai",
-    "etay" + "hteys",
-)
 
 
 class RemoteAccess(unittest.TestCase):
@@ -105,8 +98,6 @@ class RemoteAccess(unittest.TestCase):
         for path in (ROOT / "remote").iterdir():
             if path.is_file():
                 text = path.read_text()
-                for needle in FORBIDDEN:
-                    self.assertNotIn(needle, text.lower())
                 if path.suffix in {".sh", ""} or path.name == "opencode":
                     self.assertTrue(
                         "TS_HOSTNAME" in text or path.name == "README.md" or path.name == "env.example"
