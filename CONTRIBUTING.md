@@ -17,13 +17,13 @@ python3 -m ruff check kit installer gateway remote tests scripts
 python3 -m pytest --cov
 python3 scripts/validate_config.py
 python3 scripts/sanitize_check.py
-shellcheck kit/prepare/packages.sh installer/install.sh installer/backup.sh \
-  gateway/activate.sh gateway/test.sh gateway/qwen_context.sh remote/*.sh
-bash -n kit/prepare/packages.sh installer/install.sh installer/backup.sh \
-  gateway/activate.sh gateway/test.sh gateway/qwen_context.sh remote/*.sh
+shellcheck kit/prepare/packages.sh installer/*.sh gateway/*.sh remote/*.sh remote/opencode
+for file in kit/prepare/packages.sh installer/*.sh gateway/*.sh remote/*.sh remote/opencode; do bash -n "$file"; done
 ```
 
 Unit tests use small fixtures. They do not download models or call AWS. `python3 kit/prepare.py check-packages` performs a connected AMD64 dependency resolution and needs Docker.
+
+`sanitize_check.py` knows general patterns only. To guard your own names, hosts, and projects, add them to `.sanitize-local` at the repository root, one regular expression per line. Git ignores that file. Do not add them to the script, because the repository is public.
 
 ## Pull requests
 
@@ -32,6 +32,6 @@ Unit tests use small fixtures. They do not download models or call AWS. `python3
 3. Update tests and docs when behavior or paths change.
 4. Confirm the sanitization checks in the pull request still pass: no personal tailnet names, no real Tailscale IPs, no committed credentials.
 
-## Hardware and rehearsal
+## Hardware tests
 
-The full USB build, NVIDIA boot, CUDA compilation, offline OCR, and end-to-end search still need a rehearsal on spare hardware. If you complete that rehearsal, document the Ubuntu image, driver, GPU, and any deviations from the reference build.
+The stack is tested end to end on the reference workstation and runs there 24/7. The parts listed under **Status and caveats** in the README have not yet run there in this form. If you test them, or run the kit on other hardware, document the Ubuntu image, driver, GPU, and any deviations from the reference build.

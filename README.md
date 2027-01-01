@@ -10,7 +10,7 @@
 ![EU data residency](https://img.shields.io/badge/cloud%20fallback-EU%20only-003399)
 ![No prompt logging](https://img.shields.io/badge/audit%20log-no%20prompts-6f42c1)
 ![Loopback only](https://img.shields.io/badge/ports-127.0.0.1%20only-555)
-![Status](https://img.shields.io/badge/status-untested%20end--to--end-orange)
+![Status](https://img.shields.io/badge/reference%20workstation-tested%20end--to--end%2C%20running%2024%2F7-2ea44f)
 
 </div>
 
@@ -60,8 +60,8 @@ flowchart LR
 | `kit/` | Connected builder for a Ventoy USB payload |
 | `installer/` | Two-pass offline Ubuntu installer, Compose stack, systemd units, checks, backups |
 | `gateway/` | LiteLLM + Postgres, virtual keys, prompt-free audit log, Bedrock EU routing |
-| `remote/` | Optional Tailscale SSH, Open WebUI tunnel, and OpenCode helpers |
-| `docs/` | Hardware, USB kit, install, gateway, remote access, and troubleshooting |
+| `remote/` | Optional Tailscale SSH, Open WebUI tunnel, OpenCode helper with a local audit page, and a security check |
+| `docs/` | Hardware, USB kit, install, gateway, performance, remote access, and troubleshooting |
 
 Default data lives under `/srv/ai`. The service account is `ai`. Both are the installer defaults.
 
@@ -91,6 +91,7 @@ sudo bash /var/lib/ai-offline/installer/install.sh services
 3. Open `http://127.0.0.1:3000`, create the first admin, and select `qwen4`.
 4. Optional: start the gateway from `gateway/` and add `http://127.0.0.1:4000/v1` in Open WebUI. Use `local-only` for content that must stay on the workstation. Details: [docs/gateway-bedrock.md](docs/gateway-bedrock.md).
 5. Optional: configure Tailscale remote access with the templates in `remote/`. Details: [docs/remote-access.md](docs/remote-access.md).
+6. Optional: raise the context, tune prompt processing, and upgrade llama.cpp with a measured, reversible switch. Details: [docs/performance.md](docs/performance.md).
 
 ## Security model
 
@@ -103,9 +104,9 @@ Read [SECURITY.md](SECURITY.md) before exposing the machine to any network.
 
 ## Status and caveats
 
-The AMD64 package plan resolved in Ubuntu 24.04. A small package installed from a local APT index, and an AMD64 Ubuntu image exported correctly on Apple Silicon. The four service manifests and model metadata were checked.
+**The stack is tested end to end on the [reference workstation](docs/hardware.md) and runs there 24/7:** local chat, document search, and the gateway on Ubuntu 24.04 with an RTX 4070 Super.
 
-**The full media build, NVIDIA boot, CUDA compilation, offline OCR, and end-to-end search still need a rehearsal.** Do that on a spare disk before relying on the kit.
+This repository is a cleaned-up English edition of that setup. Its newest parts pass the automated tests but have not yet run on that machine in this form: the llama-server API key, the tighter systemd limits, and the update, tuning, llama.cpp upgrade, and security-check scripts. Other hardware needs its own test. Try the kit on a spare disk before you rely on it.
 
 **Out of scope:** chat bots, agent frameworks, and memory services. The kit stops at a local chat, document search, and an optional gateway, so the attack surface stays small.
 

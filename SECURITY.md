@@ -10,6 +10,8 @@ This project is designed for a workstation that can run local inference with the
 - **Least-privilege Bedrock IAM.** The runtime policy in `gateway/bedrock-eu-least-privilege.json` allows `InvokeModel` and `InvokeModelWithResponseStream` only through the configured EU inference profiles. Replace `<ACCOUNT_ID>` and `<AWS_REGION>` before attaching it. Do not grant console login, Marketplace subscribe, or `global.` profiles to the gateway identity.
 - **Virtual keys.** Each client receives a LiteLLM virtual key stored in Postgres. Keys can be limited by model, budget, and request rate, and can be blocked or deleted immediately. The master key stays on the workstation.
 - **Tailscale-only remote access.** Optional remote use is intended to go through Tailscale SSH and local port forwards. AI service ports stay on the Ubuntu loopback address. Do not publish those ports on a LAN or the public internet.
+- **Tunnel key handling.** `remote/opencode` sends the gateway key only to a local port that your own `ssh` process listens on, and never puts it on a command line.
+- **Drift check.** `remote/security_check.py` compares open ports, key requirements, firewall, updates, group membership, and key-file permissions with a state you have accepted. It only reads settings and installs nothing on the workstation.
 - **Secrets stay local.** Never commit `.env`, virtual keys, AWS credentials, restic passphrases, or Open WebUI backups. `gateway/.env.example` contains empty values only.
 
 ## What this kit does not guarantee

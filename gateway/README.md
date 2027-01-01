@@ -117,7 +117,7 @@ Accept the cloud test only when both `eu-bedrock` and `resilient` replied on the
 
 ## 4. Add the Open WebUI connection
 
-The guided install offers sign-in at the end. You can run only the WebUI step with `python3 connect_webui.py`. Enter admin credentials in your own terminal or skip with Enter. The helper uses the local Open WebUI 0.14.0 [admin API](https://github.com/open-webui/open-webui/blob/v0.14.0/backend/open_webui/routers/openai.py), keeps connection order, and checks the models. It saves the previous connection settings to a protected `.env.webui-backup-*` file before the change. That backup can contain earlier connection keys. Keep it on the workstation. If the connection is already present, you do not need to add it by hand.
+The guided install offers sign-in at the end. You can run only the WebUI step with `python3 connect_webui.py`. Enter admin credentials in your own terminal or skip with Enter. The helper uses the local Open WebUI [admin API](https://github.com/open-webui/open-webui/blob/v0.14.3/backend/open_webui/routers/openai.py), keeps connection order, and checks the models. It works only with the tried versions 0.14.0 and 0.14.3. Add a new version to `VERSIONS` only after trying it. It saves the previous connection settings to a protected `.env.webui-backup-*` file before the change. That backup can contain earlier connection keys. Keep it on the workstation. If the connection is already present, you do not need to add it by hand.
 
 Open the admin [Settings → Connections](https://docs.openwebui.com/getting-started/quick-start/connect-a-provider/starting-with-openai-compatible/) page. Add a **new** OpenAI-compatible Chat Completions connection. Leave the direct Qwen connection `http://127.0.0.1:8081/v1` and the default model unchanged.
 
@@ -156,7 +156,7 @@ To take the gateway out of use, disable only the new Open WebUI connection and r
 
 ## Next steps
 
-1. Move the Open WebUI default to the gateway only after acceptance tests. Give other clients their own virtual keys. Longer Qwen context is available through [qwen_context.sh](qwen_context.sh) (`--restore` reverts it), so `local-only` can serve longer documents.
+1. Move the Open WebUI default to the gateway only after acceptance tests. Give other clients their own virtual keys. Longer Qwen context is available through [qwen_context.sh](qwen_context.sh) (`--restore` reverts it), so `local-only` can serve longer documents. [docs/performance.md](../docs/performance.md) covers the larger batch, measurements, and the llama.cpp upgrade.
 2. Isolate a coding agent and allow connections only to the gateway. Compare the same task in the cloud, locally, and during a disconnect.
 
 Background on routing: [LiteLLM fallbacks](https://docs.litellm.ai/docs/router/learn/reliability), [Bedrock](https://docs.litellm.ai/docs/providers/bedrock), and [key permissions](https://docs.litellm.ai/docs/proxy/access_management/custom_auth_permissions).
