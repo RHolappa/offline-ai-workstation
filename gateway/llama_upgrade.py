@@ -18,6 +18,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import signal
 import stat
 import subprocess
@@ -40,10 +41,12 @@ NEW = AI / f"llama-b{BUILD}"
 OLD = AI / f"llama-b{OLD_BUILD}"
 SERVER = "build/bin/llama-server"
 KEY = AI / "stack/llama.key"
+TRIAL_KEY = Path("/run/offline-ai-llama-trial.key")  # random, exists only during one trial
 STATE = Path("/var/lib/offline-ai-llama")
 CONF = Path("/etc/systemd/system/llama-qwen4.service.d/context.conf")
 CUDA = "/usr/local/cuda-13.5"
 QWEN, TRIAL = 8081, 8091
+UNITS = {QWEN: "llama-qwen4.service", TRIAL: "llama-trial.service"}
 
 SLOT = 32768  # tokens of context per slot that the measurement needs
 MARGIN = 1200  # MiB of VRAM that the MoE cache leaves free
@@ -79,7 +82,10 @@ def run(*command, check=True, timeout=300):
 
 def call(port, path, body=None, timeout=60):
     link = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
-    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + KEY.read_text().strip()}
+    headers = {"Content-Type": "application/json"}
+    if path != "/health":  # answers without a key, so it is safe to ask before the listener is known
+        key = TRIAL_KEY if port == TRIAL else KEY
+        headers["Authorization"] = "Bearer " + key.read_text().strip()
     try:
         link.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers)
         reply = link.getresponse()
@@ -93,15 +99,25 @@ def call(port, path, body=None, timeout=60):
         link.close()
 
 
+def check_listener(port):
+    """Another local program could take the port while the service is down. It must not get a key or a prompt."""
+    pid = run("systemctl", "show", UNITS[port], "-p", "MainPID", "--value").strip()
+    listeners = run("ss", "-H", "-ltnp", f"sport = :{port}").splitlines()
+    if pid in ("", "0") or not listeners or any(f"pid={pid}," not in line for line in listeners):
+        raise Stop(f"port {port} does not belong to {UNITS[port]}")
+
+
 def wait_ready(port, seconds, alive=lambda: True):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
             call(port, "/health", timeout=3)
-            return
         except Stop:
             if not alive():
                 break
+        else:
+            check_listener(port)
+            return
         time.sleep(0.5)
     raise Stop("the server did not start")
 
@@ -234,6 +250,7 @@ def fingerprint(args):
 
 
 def wait_idle(seconds=60):
+    check_listener(QWEN)
     end = time.monotonic() + seconds
     while any(slot["is_processing"] for slot in call(QWEN, "/slots", timeout=10)):
         if time.monotonic() > end:
@@ -366,7 +383,7 @@ def trial_log(since):
 
 
 def trial_args(args):
-    """Same settings on the trial port. The trial service gets its own private copy of the key."""
+    """Same settings on the trial port. The trial service gets a throwaway key, never the real one."""
     args = swap_pair(args, ["--port", str(QWEN)], ["--port", str(TRIAL)])
     credential = "/run/credentials/llama-trial.service/llama.key"
     return swap_pair(args, ["--api-key-file", value(args, "--api-key-file")], ["--api-key-file", credential])
@@ -376,13 +393,16 @@ def trial(folder, args):
     since, start = int(time.time()), time.monotonic()
     settings = (
         *("User=ai", "Group=ai", f"WorkingDirectory={AI}", "Environment=CUDA_CACHE_DISABLE=1"),
-        *(f"Environment=LD_LIBRARY_PATH={CUDA}/lib64", f"LoadCredential=llama.key:{KEY}", "PrivateTmp=yes"),
+        *(f"Environment=LD_LIBRARY_PATH={CUDA}/lib64", f"LoadCredential=llama.key:{TRIAL_KEY}", "PrivateTmp=yes"),
         *("NoNewPrivileges=yes", "ProtectHome=yes", "ProtectSystem=strict", "RuntimeMaxSec=300"),
     )
     options = [part for setting in settings for part in ("-p", setting)]
     command = ("systemd-run", "--quiet", "--collect", "--unit=llama-trial", *options, "--", folder / SERVER)
-    run(*command, *trial_args(args))
+    TRIAL_KEY.unlink(missing_ok=True)
+    with open(os.open(TRIAL_KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+        out.write(secrets.token_hex(32))
     try:
+        run(*command, *trial_args(args))
         with Watch(trial_stop) as watch:
             try:
                 wait_ready(TRIAL, 120, trial_alive)
@@ -395,6 +415,7 @@ def trial(folder, args):
             result.update({key: min(now[key], watch.low[key]) for key in watch.low})
     finally:
         trial_stop()
+        TRIAL_KEY.unlink(missing_ok=True)
     return result, trial_log(since)
 
 

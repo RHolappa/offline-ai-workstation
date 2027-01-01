@@ -94,7 +94,9 @@ class LargerBatch(unittest.TestCase):
         self.conf.write_text(self.original)
         for name, text in {
             "id": "echo 0",
-            "systemctl": 'echo "$*" >> "$FAKE/calls"; [ "$1" != is-failed ]',
+            "systemctl": 'if [ "$1" = show ]; then echo 42; exit; fi; '
+            'echo "$*" >> "$FAKE/calls"; [ "$1" != is-failed ]',
+            "ss": 'echo "LISTEN 0 512 127.0.0.1:8081 0.0.0.0:* users:((\\"x\\",pid=$FAKE_PID,fd=5))"',
             "nvidia-smi": 'case "$*" in *memory.total*) echo "$FAKE_USED, 12282";; *) echo 10000;; esac',
             "curl": 'echo "$*" >> "$FAKE/curl"; case "$*" in *props*) '
             'echo \'{"default_generation_settings": {"n_ctx": 32768}}\';; esac',
@@ -110,8 +112,9 @@ class LargerBatch(unittest.TestCase):
             script = script.replace(old, new)
         (self.root / "batch.sh").write_text(script)
 
-    def run_batch(self, *args, used=10300):
-        env = {"PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE": str(self.root), "FAKE_USED": str(used)}
+    def run_batch(self, *args, used=10300, pid=42):
+        env = {"PATH": f"{self.root / 'bin'}:{os.environ['PATH']}", "FAKE": str(self.root)}
+        env |= {"FAKE_USED": str(used), "FAKE_PID": str(pid)}
         command = ["bash", self.root / "batch.sh", *args]
         return subprocess.run(command, env=env, capture_output=True, text=True, timeout=30)
 
@@ -130,6 +133,12 @@ class LargerBatch(unittest.TestCase):
         done = self.run_batch(used=11500)
         self.assertEqual(done.returncode, 1)
         self.assertIn("running with the previous setting", done.stdout)
+        self.assertEqual(self.conf.read_text(), self.original)
+
+    def test_other_program_on_the_port_gets_no_key(self):
+        self.assertEqual(self.run_batch(pid=7).returncode, 1)
+        self.assertNotIn("Authorization", (self.root / "curl").read_text())
+        self.assertNotIn(" -H ", (self.root / "curl").read_text())
         self.assertEqual(self.conf.read_text(), self.original)
 
     def test_unexpected_setting_is_left_alone(self):

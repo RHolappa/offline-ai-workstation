@@ -21,11 +21,18 @@ trap 'rm -f "$AUTH" "$PREVIOUS"' EXIT
 printf 'Authorization: Bearer %s\n' "$(cat "$KEY_FILE")" > "$AUTH"
 cp "$DROP" "$PREVIOUS"
 
+# Another local program could take the port during a restart. It must not get the key.
+own_port() {
+    local pid
+    pid=$(systemctl show llama-qwen4 -p MainPID --value)
+    [[ $pid != 0 && $(ss -H -ltnp 'sport = :8081') == *"pid=$pid,"* ]]
+}
+
 restart_and_wait() {
     systemctl daemon-reload
     systemctl restart llama-qwen4 || return 1
     for _ in $(seq 120); do
-        if curl -fsS -m 3 http://127.0.0.1:8081/health >/dev/null 2>&1; then return 0; fi
+        if curl -fsS -m 3 http://127.0.0.1:8081/health >/dev/null 2>&1; then own_port; return; fi
         systemctl is-failed --quiet llama-qwen4 && return 1
         sleep 3
     done

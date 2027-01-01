@@ -242,7 +242,7 @@ class Measuring(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.state = Path(folder.name) / "state"
-        self.commands, self.plans = [], []
+        self.commands, self.plans, self.keys = [], [], []
         for name, value in {
             "STATE": self.state,
             "LINK": Path(folder.name) / "llama",
@@ -251,12 +251,15 @@ class Measuring(unittest.TestCase):
             "wait_idle": lambda *_: None,
             "wait_ready": lambda *_: None,
             "run": self.fake_run,
+            "TRIAL_KEY": Path(folder.name) / "trial.key",
         }.items():
             patcher = patch.object(up, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def fake_run(self, *command, **_):
+        if command[0] == "systemd-run" and up.TRIAL_KEY.exists():
+            self.keys.append((up.TRIAL_KEY.read_text(), up.TRIAL_KEY.stat().st_mode & 0o777))
         self.commands.append(" ".join(map(str, command)))
         return ""
 
@@ -309,9 +312,14 @@ class Measuring(unittest.TestCase):
         free = {"vram": 1500, "ram": 30000, "heat": 50}
         with patch.object(up, "speed", return_value={"code": 1}), patch.object(up, "resources", return_value=free):
             result, _ = up.trial(up.NEW, ARGS)
+            up.trial(up.NEW, ARGS)
         self.assertEqual((result["code"], result["vram"]), (1, 1500))
+        (first, mode), (second, _) = self.keys
+        self.assertEqual((len(first), mode), (64, 0o600))
+        self.assertNotEqual(first, second)
+        self.assertFalse(up.TRIAL_KEY.exists())
         command = self.commands[0]
-        for part in ("User=ai", "LoadCredential=llama.key:/srv/ai/stack/llama.key", "NoNewPrivileges=yes"):
+        for part in ("User=ai", f"LoadCredential=llama.key:{up.TRIAL_KEY}", "NoNewPrivileges=yes"):
             self.assertIn(part, command)
         self.assertIn("--host 127.0.0.1 --port 8091", command)
         self.assertIn("systemctl stop llama-trial.service", self.commands)
@@ -327,6 +335,47 @@ class Measuring(unittest.TestCase):
         with patch.object(up, "call", call):
             result = up.speed(up.TRIAL)
         self.assertEqual((result["prompt"], result["code"], result["correct"]), (1800, 50, True))
+
+
+class Keys(unittest.TestCase):
+    def test_each_server_gets_its_own_key_and_health_gets_none(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(up.http.client, "HTTPConnection") as connection:
+            real, throwaway = Path(tmp) / "real", Path(tmp) / "trial"
+            real.write_text("real-key")
+            throwaway.write_text("trial-key")
+            reply = connection.return_value.getresponse.return_value
+            reply.status, reply.read.return_value = 200, b"{}"
+            with patch.object(up, "KEY", real), patch.object(up, "TRIAL_KEY", throwaway):
+                for port, path, expected in (
+                    (up.QWEN, "/props", "Bearer real-key"),
+                    (up.TRIAL, "/props", "Bearer trial-key"),
+                    (up.QWEN, "/health", None),
+                    (up.TRIAL, "/health", None),
+                ):
+                    up.call(port, path)
+                    headers = connection.return_value.request.call_args.args[3]
+                    self.assertEqual(headers.get("Authorization"), expected)
+
+    def test_only_the_service_itself_may_listen(self):
+        line = 'LISTEN 0 512 127.0.0.1:8081 0.0.0.0:* users:(("llama-server",pid={},fd=5))\n'
+        for pid, listeners, accepted in (
+            ("42", line.format(42), True),
+            ("42", line.format(421), False),
+            ("42", line.format(42) + line.format(7), False),
+            ("42", "", False),
+            ("0", line.format(0), False),
+        ):
+            answers = {"systemctl": pid + "\n", "ss": listeners}
+            with (
+                self.subTest(pid=pid, listeners=listeners),
+                patch.object(up, "run", lambda *command, answers=answers: answers[command[0]]),
+                patch.object(up, "call", return_value={}),
+            ):
+                if accepted:
+                    up.wait_ready(up.QWEN, 5)
+                else:
+                    with self.assertRaisesRegex(up.Stop, "does not belong"):
+                        up.wait_ready(up.QWEN, 5)
 
 
 class Watching(unittest.TestCase):

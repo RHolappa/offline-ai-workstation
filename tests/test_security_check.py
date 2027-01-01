@@ -68,6 +68,40 @@ class Judge(unittest.TestCase):
         services = {**GOOD["services"], "ufw": "inactive"}
         self.assertIn("workstation.ufw", sec.judge_workstation(answer(services=services)).bad)
 
+    def test_funnel_is_found_also_in_a_terminal_session_and_over_tcp(self):
+        funnel = {"AllowFunnel": {"host.ts.net:443": True}}
+        r = sec.judge_workstation(answer(serve={"Foreground": {"abc": funnel}}))
+        self.assertEqual(list(r.bad), ["workstation.funnel"])
+        r = sec.judge_workstation(answer(serve={"TCP": {"443": {"HTTPS": True}, "22": {"TCPForward": "127.0.0.1:22"}}}))
+        self.assertIn("workstation.serve:22:127.0.0.1:22", r.seen)
+
+    def test_failed_commands_are_unknown_not_good(self):
+        groups = {"sudo": "", "docker": "", "lxd": ""}
+        for change, word in (
+            ({"serve": None}, "Funnel"),
+            ({"ufw": None}, "firewall"),
+            ({"security": None}, "updates"),
+            ({"groups": groups}, "group members"),
+            ({"tailscale": None}, "Tailscale status"),
+        ):
+            with self.subTest(word=word):
+                r = sec.judge_workstation(answer(**change))
+                self.assertTrue(any(word in text for text in r.unknown), r.unknown)
+                self.assertFalse([text for text in r.good if "Funnel" in text and "serve" in change])
+        self.assertFalse([t for t in sec.judge_workstation(answer(ufw=None)).good if "firewall" in t])
+
+    def test_key_with_a_copied_comment_or_looser_options_is_new(self):
+        lines = (
+            "ssh-ed25519 AAAAfirst me@laptop",
+            "ssh-ed25519 AAAAsecond me@laptop",
+            'from="100.64.0.9" ssh-ed25519 AAAAfirst me@laptop',
+        )
+        found = sec.key_lines("# comment\n\n" + "\n".join(lines))
+        self.assertEqual([comment for _, comment in found], ["me@laptop"] * 3)
+        self.assertEqual(len({identity for identity, _ in found}), 3)
+        r = sec.judge_workstation(answer(authorized=found))
+        self.assertEqual(len([key for key in r.seen if "trusted" in key]), 3)
+
     def test_unreadable_is_not_reported_as_good(self):
         r = sec.judge_workstation(answer(ss="", webui="", http={"Qdrant": None}))
         self.assertEqual(len(r.unknown), 3)
@@ -194,12 +228,15 @@ class Connection(unittest.TestCase):
         compile(sec.REMOTE, "remote", "exec")
         for word in ("write", "unlink", "rename", "chmod", "shutil"):
             self.assertNotIn(word, sec.REMOTE)
-        commands = set(re.findall(r'\brun\("(\w+)"', sec.REMOTE))
+        commands = set(re.findall(r'\b(?:run|ask)\("(\w+)"', sec.REMOTE))
         self.assertEqual(commands, {"ss", "tailscale", "systemctl", "getent", "apt"})
 
     def test_remote_code_runs_and_its_answer_is_understood(self):
         home = tempfile.TemporaryDirectory()  # the test does not read your own key files
         self.addCleanup(home.cleanup)
+        (Path(home.name) / ".ssh").mkdir()
+        keys = "# note\nssh-ed25519 AAAAone me@laptop\n"
+        (Path(home.name) / ".ssh/authorized_keys").write_text(keys)
         silent = subprocess.CompletedProcess([], 0, stdout="")
         printed = []
         with (
@@ -212,6 +249,21 @@ class Connection(unittest.TestCase):
         self.assertEqual(set(data), set(GOOD))
         r = sec.judge_workstation(data)
         self.assertIn("Workstation: the open ports could not be read.", r.unknown)
+        self.assertEqual((data["serve"], data["tailscale"], data["security"]), (None, None, None))
+        # Both ends give the same key the same identity.
+        self.assertEqual([tuple(row) for row in data["authorized"]], sec.key_lines(keys))
+
+    def test_missing_tailscale_shares_nothing(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        printed = []
+        with (
+            patch.object(subprocess, "run", side_effect=FileNotFoundError),
+            patch("http.client.HTTPConnection.request", side_effect=OSError),
+            patch.object(Path, "home", return_value=Path(home.name)),
+        ):
+            exec(compile(sec.REMOTE, "remote", "exec"), {"print": printed.append})
+        self.assertEqual(json.loads(printed[0])["serve"], {})
 
     def test_accepting_one_dev_server_does_not_hide_another(self):
         places = (("node", "*:8787"), ("node", "*:3000"), ("node", "127.0.0.1:5000"), ("rapportd", "*:49152"))

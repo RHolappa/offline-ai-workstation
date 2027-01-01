@@ -13,6 +13,7 @@ used the connection yourself, and reminds you if the wait gets long. On Linux on
 """
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import platform
@@ -58,6 +59,13 @@ class Result:
     def open_items(self, accepted):
         """Everything the user has not accepted."""
         return {key: text for key, text in {**self.bad, **self.seen}.items() if key not in accepted}
+
+
+def key_lines(text):
+    """Keys that can sign in: (identity, comment). The comment is free text that anyone can copy, so the identity
+    covers the whole line: the key, its options such as from= and command=, and the comment."""
+    lines = [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+    return [(hashlib.sha256(line.encode()).hexdigest()[:24], line.split()[-1][:60]) for line in lines]
 
 
 def ssh_host():
@@ -110,7 +118,10 @@ def mac_updates(r):
 
 
 def mac_listeners(r):
-    for line in run("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "+c", "0")[1].splitlines()[1:]:
+    lines = run("lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "+c", "0")[1].splitlines()
+    if not lines or not lines[0].startswith("COMMAND"):
+        raise OSError("lsof did not list the listening programs")
+    for line in lines[1:]:
         cells = line.split()
         if len(cells) < 9 or cells[8].startswith(("127.0.0.1:", "[::1]:")):
             continue
@@ -144,12 +155,10 @@ def mac_keys(r):
                 f"Mac: the SSH key {path.name} has a passphrase.",
                 f"Mac: the SSH key {path.name} has no passphrase.",
             )
-    trusted = HOME / ".ssh/authorized_keys"
-    if trusted.exists() and trusted.read_text().strip():
-        for line in run("ssh-keygen", "-lf", str(trusted))[1].splitlines():
-            cells = line.split()
-            if len(cells) > 2:
-                r.seen["mac.trusted:" + cells[1]] = f"Mac: the key {' '.join(cells[2:])} can sign in to this Mac."
+    for name in ("authorized_keys", "authorized_keys2"):
+        trusted = HOME / ".ssh" / name
+        for identity, comment in key_lines(trusted.read_text()) if trusted.exists() else []:
+            r.seen["mac.trusted:" + identity] = f"Mac: the key {comment} ({identity[:8]}) can sign in to this Mac."
 
 
 def mac_tailnet(r, now=None):
@@ -164,15 +173,16 @@ def mac_tailnet(r, now=None):
     names = {}
     for node in [status["Self"], *(status.get("Peer") or {}).values()]:
         name = node["DNSName"].split(".")[0] or node["HostName"]
-        names.update({ip: name for ip in node.get("TailscaleIPs") or []})
+        names.update({ip: (node["ID"], name) for ip in node.get("TailscaleIPs") or []})
         r.seen["tailnet.device:" + node["ID"]] = f"Tailscale: the device {name} is on your tailnet."
         if node.get("KeyExpiry"):
             expires = dt.datetime.strptime(node["KeyExpiry"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.UTC)
             if expires.timestamp() - (now or time.time()) < KEY_WARNING:
                 r.bad["tailnet.expires:" + node["ID"]] = f"Tailscale: the key of {name} expires on {expires:%Y-%m-%d}."
     for source in {s for rule in ask("debug", "netmap").get("PacketFilter") or [] for s in rule.get("Srcs") or []}:
-        name = names.get(source.split("/")[0], source)
-        r.seen["tailnet.to-mac:" + name] = f"Tailscale: {name} can reach this Mac."
+        # A device can be renamed, so the id identifies it.
+        identity, name = names.get(source.split("/")[0], (source, source))
+        r.seen["tailnet.to-mac:" + identity] = f"Tailscale: {name} can reach this Mac."
 
 
 def check_mac():
@@ -189,10 +199,17 @@ def check_mac():
 
 # Travels over SSH as standard input. Nothing is installed on the workstation, and the code does not write there.
 REMOTE = r'''
-import http.client, json, os, pathlib, subprocess, time
+import hashlib, http.client, json, os, pathlib, subprocess, time
 def run(*c):
     try: return subprocess.run(c, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15).stdout
     except (OSError, subprocess.SubprocessError): return ""
+def ask(*c):
+    # None means that the answer is not known. A missing program can share nothing, so it is an empty answer.
+    try: d = subprocess.run(c, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+    except FileNotFoundError: return {}
+    except (OSError, subprocess.SubprocessError): return None
+    try: return json.loads(d.stdout) if d.returncode == 0 else None
+    except ValueError: return None
 def http_get(port, path):
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
     try:
@@ -207,24 +224,26 @@ home = pathlib.Path.home()
 private = [home / ".ssh", home / ".config/offline-ai"]
 private += [p for d in private[:] if d.is_dir() for p in d.iterdir() if p.is_file() and p.suffix != ".pub"]
 secrets = [p for p in ("/srv/ai/stack/llama.key", "/srv/ai/stack/.env") if os.geteuid() and os.access(p, os.R_OK)]
-keys = home / ".ssh/authorized_keys"
+keys = [l.strip() for n in ("authorized_keys", "authorized_keys2") if (home / ".ssh" / n).exists()
+        for l in (home / ".ssh" / n).read_text().splitlines() if l.strip() and not l.strip().startswith("#")]
+updates = run("apt", "list", "--upgradable")
 try: ufw = "ENABLED=yes" in open("/etc/ufw/ufw.conf").read()
 except OSError: ufw = None
 print(json.dumps({
     "ss": run("ss", "-tlnH"),
-    "tailscale": json.loads(run("tailscale", "status", "--json") or "{}").get("Self", {}),
-    "serve": json.loads(run("tailscale", "serve", "status", "--json") or "{}"),
+    "tailscale": (lambda s: None if s is None else s.get("Self") or {})(ask("tailscale", "status", "--json")),
+    "serve": ask("tailscale", "serve", "status", "--json"),
     "services": {s: run("systemctl", "is-active", s).strip() for s in ("ufw", "tailscaled", "unattended-upgrades")},
     "ufw": ufw,
     "http": {n: http_get(*a)[0] for n, a in {"Open WebUI": (3000, "/api/models"), "LiteLLM": (4000, "/v1/models"),
              "Qdrant": (6333, "/collections"), "llama-server": (8081, "/props")}.items()},
     "webui": http_get(3000, "/api/config")[1],
     "groups": {g: run("getent", "group", g).strip().rpartition(":")[2] for g in ("sudo", "docker", "lxd")},
-    "authorized": [l.split()[-1] for l in keys.read_text().splitlines() if l.strip()] if keys.exists() else [],
+    "authorized": [[hashlib.sha256(l.encode()).hexdigest()[:24], l.split()[-1][:60]] for l in keys],
     "loose": [str(p) for p in private if p.exists() and p.stat().st_mode & 0o077] + secrets,
     "updated": age("/var/lib/apt/periodic/unattended-upgrades-stamp"),
     "reboot": age("/var/run/reboot-required"),
-    "security": sorted(l.split("/")[0] for l in run("apt", "list", "--upgradable").splitlines() if "-security" in l),
+    "security": sorted(l.split("/")[0] for l in updates.splitlines() if "-security" in l) if updates else None,
 }))
 '''
 
@@ -250,8 +269,11 @@ def ask_workstation():
 
 
 def judge_ports(r, d):
-    own = d["tailscale"].get("TailscaleIPs") or []
-    peer_api = {url.rpartition(":")[2].strip("/") for url in d["tailscale"].get("PeerAPIURL") or []}
+    if d["tailscale"] is None:
+        r.unknown.append("Workstation: the Tailscale status could not be read.")
+    tailscale = d["tailscale"] or {}
+    own = tailscale.get("TailscaleIPs") or []
+    peer_api = {url.rpartition(":")[2].strip("/") for url in tailscale.get("PeerAPIURL") or []}
     if not d["ss"].strip():
         r.unknown.append("Workstation: the open ports could not be read.")
         return
@@ -269,6 +291,30 @@ def judge_ports(r, d):
         r.bad["workstation.port:" + port] = f"Workstation: port {port} is open beyond the tailnet ({address})."
     if not exposed:
         r.good.append("Workstation: ports are open only to the machine itself and the tailnet.")
+
+
+def judge_sharing(r, serve):
+    if serve is None:
+        r.unknown.append("Workstation: the Tailscale Serve and Funnel settings could not be read.")
+        return
+    # A share started in a terminal is listed separately, under the id of that session.
+    configs = [serve, *(serve.get("Foreground") or {}).values()]
+    r.rule(
+        "workstation.funnel",
+        not any(on for config in configs for on in (config.get("AllowFunnel") or {}).values()),
+        "Workstation: Tailscale Funnel shows nothing to the public internet.",
+        "Workstation: Tailscale Funnel shows a service to the public internet.",
+    )
+    shared = []
+    for config in configs:
+        for site, content in (config.get("Web") or {}).items():
+            for path, handler in (content.get("Handlers") or {}).items():
+                shared.append((site.rpartition(":")[2] + path, handler.get("Proxy") or handler.get("Path") or "text"))
+        for port, handler in (config.get("TCP") or {}).items():
+            if handler.get("TCPForward"):
+                shared.append((port, handler["TCPForward"]))
+    for place, target in shared:
+        r.seen[f"workstation.serve:{place}:{target}"] = f"Workstation: Tailscale Serve shares {target} on port {place}."
 
 
 def judge_services(r, d):
@@ -300,31 +346,25 @@ def judge_workstation(d, before=()):
     """before: security packages that were already waiting last time."""
     r = Result()
     judge_ports(r, d)
-    r.rule(
-        "workstation.funnel",
-        not any((d["serve"].get("AllowFunnel") or {}).values()),
-        "Workstation: Tailscale Funnel shows nothing to the public internet.",
-        "Workstation: Tailscale Funnel shows a service to the public internet.",
-    )
-    for site, content in (d["serve"].get("Web") or {}).items():
-        for path, handler in (content.get("Handlers") or {}).items():
-            target = handler.get("Proxy") or handler.get("Path") or "text"
-            port = site.rpartition(":")[2]
-            key = f"workstation.serve:{port}{path}:{target}"
-            r.seen[key] = f"Workstation: Tailscale Serve shares {target} on port {port}."
-    r.rule(
-        "workstation.ufw",
-        d["ufw"] is not False and d["services"]["ufw"] == "active",
-        "Workstation: the firewall is on.",
-        "Workstation: the firewall is not on.",
-    )
+    judge_sharing(r, d["serve"])
+    if d["ufw"] is None and d["services"]["ufw"] == "active":
+        r.unknown.append("Workstation: the firewall setting could not be read.")
+    else:
+        r.rule(
+            "workstation.ufw",
+            d["ufw"] and d["services"]["ufw"] == "active",
+            "Workstation: the firewall is on.",
+            "Workstation: the firewall is not on.",
+        )
     r.rule(
         "workstation.updates",
         d["services"]["unattended-upgrades"] == "active" and d["updated"] is not None and d["updated"] < 4 * DAY,
         "Workstation: security updates install by themselves.",
         "Workstation: automatic security updates have not worked for four days.",
     )
-    for package in sorted(set(d["security"]) & set(before)):
+    if d["security"] is None:
+        r.unknown.append("Workstation: the waiting updates could not be listed.")
+    for package in sorted(set(d["security"] or ()) & set(before)):
         text = f"Workstation: a security update for {package} has waited for over a week."
         r.bad["workstation.package:" + package] = text
     if d["reboot"] is not None:
@@ -339,8 +379,10 @@ def judge_workstation(d, before=()):
         for user in filter(None, members.split(",")):
             key = f"workstation.group:{group}:{user}"
             r.seen[key] = f"Workstation: the user {user} is in the group {group} (can get root rights)."
-    for name in d["authorized"]:
-        r.seen["workstation.trusted:" + name] = f"Workstation: the key {name} can sign in."
+    if not d["groups"]["sudo"]:
+        r.unknown.append("Workstation: the group members could not be read.")
+    for identity, comment in d["authorized"]:
+        r.seen["workstation.trusted:" + identity] = f"Workstation: the key {comment} ({identity[:8]}) can sign in."
     for path in d["loose"]:
         r.bad["workstation.permissions:" + path] = f"Workstation: too many users can read {path}."
     if not d["loose"]:
@@ -405,7 +447,8 @@ def collect(due, state, now):
             old = state.get("pending", {})
             before = [package for package, first in old.items() if now - first >= 6 * DAY]
             results["workstation"] = judge_workstation(data, before)
-            pending = {package: old.get(package, now) for package in data["security"]}
+            if data["security"] is not None:
+                pending = {package: old.get(package, now) for package in data["security"]}
         except Waiting as error:
             waiting = str(error)
         except (ValueError, KeyError, IndexError) as error:

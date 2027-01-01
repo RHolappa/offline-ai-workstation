@@ -81,6 +81,7 @@ python3 remote/security_check.py --schedule # macOS: check every 7 days in the b
 
 - **Workstation:** ports open beyond loopback and the tailnet, Tailscale Serve and Funnel, firewall, security updates, whether Open WebUI, Qdrant, the gateway, and llama-server require a key, `sudo`, `docker`, and `lxd` members, and key-file permissions. The code travels over SSH and nothing is installed there.
 - **Mac:** disk encryption, firewall, macOS updates, remote login, programs that listen on the network, programs that start by themselves, key files, and which tailnet devices can reach the Mac.
+- **Limits:** this finds settings that drifted, not malware. A program that takes an accepted name or port is not noticed. What could not be read is listed as not checked, never as in order.
 - **Not checked:** individual firewall rules, Docker settings, and application code. Docling and Whisper have no key, see [SECURITY.md](../SECURITY.md).
 
 `--accept` accepts everything in the report, so read it first. A scheduled check notifies only about things you have not accepted or that could not be checked. Remove the schedule with `--unschedule`. Reports are in `~/.local/state/offline-ai/security/reports`.
