@@ -155,6 +155,8 @@ class OfflineKit(unittest.TestCase):
             self.assertEqual(len(services), 4 if online else 3)
             for service in services.values():
                 self.assertEqual(service["pull_policy"], "never")
+                # Compose accepts a badly quoted value, but Docker then refuses to create the container.
+                self.assertEqual(service["security_opt"], ["no-new-privileges:true"])
                 for port in service.get("ports", []):
                     self.assertEqual(port["host_ip"], "127.0.0.1")
             env = services["open-webui"]["environment"]
